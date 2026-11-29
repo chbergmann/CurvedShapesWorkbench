@@ -21,6 +21,12 @@ translate = FreeCAD.Qt.translate
 # frame of a normalized profile: chord from (0,0,0) to (1,0,0), thickness in Y direction
 UNIT_FRAME = (Vector(0, 0, 0), Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1), 1.0)
 
+AXIS_TIP = QT_TRANSLATE_NOOP("App::Property", "Direction of the array, the first item is at the negative end. 0,0,0: computed automatically and then kept here - set 0,0,0 again to compute it anew, e.g. after changing the rails")
+
+# 'tangent' came later: onDocumentRestored adds it to older documents
+PROFILE_BLENDS = ['smooth', 'linear', 'tangent']
+PROFILE_BLEND_TIP = QT_TRANSLATE_NOOP("App::Property", "How the shape changes from profile to profile. smooth: smooth curves through all profiles (with two profiles: linear). linear: straight from one profile to the next. tangent: like smooth, but the shape does not change at the first and last profile, so next to a part with that profile (e.g. a wing root) the surface continues it tangentially, if the rails are tangent to its rails too")
+
 
 class ProfileError(Exception):
     pass
@@ -52,7 +58,7 @@ class CurvedRailsArray:
         CurvedShapes.addObjectProperty(obj, "App::PropertyLink", "Base", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "The profile to make an array from. With further Profiles: the first profile")).Base = base
         CurvedShapes.addObjectProperty(obj, "App::PropertyLinkList", "Rails", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Two 3D curves the ends of the profile follow, e.g. leading and trailing edge")).Rails = rails
         CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "Mode", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "2D: items lie in planes perpendicular to Axis. 3D: items stay perpendicular to the rails and tilt where the rails bend"))
-        CurvedShapes.addObjectProperty(obj, "App::PropertyVector", "Axis", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Direction of the array, the first item is at the negative end (computed automatically if 0,0,0)")).Axis = axis
+        CurvedShapes.addObjectProperty(obj, "App::PropertyVector", "Axis", "CurvedRailsArray", AXIS_TIP).Axis = axis
         CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "Items", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Nr. of array items")).Items = items
         CurvedShapes.addObjectProperty(obj, "App::PropertyFloatList", "Positions", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Positions for ribs (as floats from 0.0 to 1.0) -- overrides Items")).Positions = Positions
         CurvedShapes.addObjectProperty(obj, "App::PropertyFloat", "OffsetStart", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Offset of the first item from the start of the rails (along Axis in 2D mode, along the rails in 3D mode)")).OffsetStart = OffsetStart
@@ -84,7 +90,7 @@ class CurvedRailsArray:
         """Properties for blending several profiles"""
         CurvedShapes.addObjectProperty(obj, "App::PropertyLinkList", "Profiles", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Further profiles, e.g. in the middle and at the tip. Each one applies where it is placed along the rails, the items in between are blended"), init_val=[])
         CurvedShapes.addObjectProperty(obj, "App::PropertyFloatList", "ProfilePositions", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Position of every profile: Base first, then Profiles, on the same scale as Positions (0.0 = start, 1.0 = end of the array). Empty: taken from where the profiles are placed, the Report view shows them"), init_val=[])
-        CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "ProfileBlend", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "How the shape changes between more than two profiles: smooth curves through all profiles, or linear from one profile to the next"), init_val=['smooth', 'linear'])
+        CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "ProfileBlend", "CurvedRailsArray", PROFILE_BLEND_TIP, init_val=list(PROFILE_BLENDS))
         CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "InterpolationPoints", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Only for profiles that cannot be blended edge by edge (e.g. a circle and an airfoil): they are resampled with this number of points per side (at most 1000). More points follow the profiles more closely"), init_val=64)
 
 
@@ -107,11 +113,11 @@ class CurvedRailsArray:
 
         axis = Vector(obj.Axis)
         if axis.Length < epsilon:
-            axis = autoAxis(rails, frame[3], base.BoundBox.Center)
+            axis = autoAxis(rails, frame[3], base.BoundBox.Center, base, obj.Mode == '2D')
             obj.Axis = axis
         axis.normalize()
 
-        span = Span(obj, rails, axis)
+        span = Span(obj, rails, axis, startAtBase(Vector(frame[3]), rails, base.BoundBox.Center))
         if not span.valid:
             clearShape(obj)
             return
@@ -185,6 +191,17 @@ class CurvedRailsArray:
             FreeCAD.Console.PrintWarning(translate("Curved Shapes", "CurvedRailsArray: some ProfilePositions are out of bounds, should all be between 0.0 and 1.0, inclusive") + "\n")
 
 
+    def onDocumentRestored(self, fp):
+        if hasattr(fp, 'Axis') and fp.getDocumentationOfProperty('Axis') != AXIS_TIP:
+            fp.setDocumentationOfProperty('Axis', AXIS_TIP)
+        # backwards compatibility - documents saved before ProfileBlend offered 'tangent'
+        if hasattr(fp, 'ProfileBlend') and 'tangent' not in fp.getEnumerationsOfProperty('ProfileBlend'):
+            blend = fp.ProfileBlend
+            fp.ProfileBlend = PROFILE_BLENDS
+            fp.ProfileBlend = blend
+            fp.setDocumentationOfProperty('ProfileBlend', PROFILE_BLEND_TIP)
+
+
     def dumps(self):
         return None
 
@@ -201,10 +218,20 @@ class CurvedRailsArray:
         return None
 
 
+def overlap(ranges):
+    """(start, end) of the part of an axis where both rails exist, None if they do not overlap or only touch"""
+    start = max(r[0] for r in ranges)
+    end = min(r[1] for r in ranges)
+    if end - start <= 1e-9 * (1 + max(abs(v) for r in ranges for v in r)):
+        return None
+    return start, end
+
+
 class Span:
     """The part of the rails the items are made on. Maps fractions (0.0 = first item, 1.0 = last item) to stations
     (P1, P2, normal) and points in space back to fractions."""
-    def __init__(self, obj, rails, axis):
+    def __init__(self, obj, rails, axis, hint=None):
+        """hint: a direction to suggest if the rails do not overlap along axis in 2D mode (the normal of the first profile)"""
         self.rails = rails
         self.axis = axis
         self.mode = obj.Mode
@@ -222,15 +249,28 @@ class Span:
             self.s0 = obj.OffsetStart / meanlength
             self.s1 = 1.0 - obj.OffsetEnd / meanlength
             if self.s1 < self.s0:
-                FreeCAD.Console.PrintError(translate("Curved Shapes", "CurvedRailsArray: OffsetStart and OffsetEnd are longer than the rails") + "\n")
+                FreeCAD.Console.PrintError(translate("Curved Shapes", "CurvedRailsArray: OffsetStart and OffsetEnd together are longer than the rails") + "\n")
                 return
         else:
             # stations in planes perpendicular to axis, where both rails exist
             ranges = [rail.projectionRange(axis) for rail in rails]
-            self.t0 = max(r[0] for r in ranges) + obj.OffsetStart
-            self.t1 = min(r[1] for r in ranges) - obj.OffsetEnd
+            both = overlap(ranges)
+            if not both:
+                clean = lambda values, digits: [round(v, digits) + 0.0 for v in values]   # + 0.0: no -0
+                text = translate("Curved Shapes", "CurvedRailsArray: the rails do not overlap along Axis (%g, %g, %g) - in 2D mode the items are made only where both rails exist along Axis. Measured along Axis, one rail lies between %.2f and %.2f mm, the other between %.2f and %.2f mm.") % tuple(
+                    clean((axis.x, axis.y, axis.z), 3) + clean([v for r in ranges for v in r], 2))
+                if hint and abs(hint.dot(axis)) < 0.99 and overlap([rail.projectionRange(hint) for rail in rails]):
+                    text += " " + translate("Curved Shapes", "Along the normal of the first profile they overlap: try Axis %g, %g, %g") % tuple(clean((hint.x, hint.y, hint.z), 3))
+                else:
+                    text += " " + translate("Curved Shapes", "Set Axis to the direction from the first item to the last, or to 0,0,0 to compute it again")
+                FreeCAD.Console.PrintError(text + "\n")
+                return
+
+            start, end = both
+            self.t0 = start + obj.OffsetStart
+            self.t1 = end - obj.OffsetEnd
             if self.t1 < self.t0:
-                FreeCAD.Console.PrintError(translate("Curved Shapes", "CurvedRailsArray: the rails do not overlap in Axis direction") + "\n")
+                FreeCAD.Console.PrintError(translate("Curved Shapes", "CurvedRailsArray: OffsetStart and OffsetEnd together are longer than the part where both rails exist along Axis (%.2f mm)") % (end - start) + "\n")
                 return
 
         self.valid = True
@@ -393,7 +433,7 @@ def makeBlendedRibs(obj, profiles, span, items):
     ordered = sorted(sections, key=lambda section: section.position)
     try:
         blend = ShapeBlend([s.shape for s in ordered], [s.frame for s in ordered], [s.position for s in ordered], [s.label for s in ordered],
-                           obj.ScaleThickness, obj.ProfileBlend == 'smooth', obj.InterpolationPoints)
+                           obj.ScaleThickness, obj.ProfileBlend != 'linear', obj.InterpolationPoints, obj.ProfileBlend == 'tangent')
         reportProfiles(obj, sections, blend)
         ribs = []
         for f, (p1, p2, normal) in items:
@@ -473,7 +513,7 @@ def reportProfiles(obj, sections, blend):
     lines = [translate("Curved Shapes", "CurvedRailsArray: profiles of %s (in the order of ProfilePositions: Base, Profiles)") % obj.Label]
     for s in sections:
         usage = 'beyond' if s.beyond else ('touched' if s.touching else 'shape')
-        lines.append(translate("Curved Shapes", "%s at %.3f: %s; %s") % (s.label, s.position, sources[s.source], usages[usage]))
+        lines.append(translate("Curved Shapes", "%s at %.3f: %s; %s") % (s.label, round(s.position, 3) + 0.0, sources[s.source], usages[usage]))  # + 0.0: no -0.000
     if blend.exact:
         lines.append(translate("Curved Shapes", "The profiles are blended edge by edge."))
     else:
@@ -633,7 +673,7 @@ def profileCentre(shape, frame):
 class ShapeBlend:
     """Blends profiles of different shape. Every profile is reduced to its shape: the chord runs from (0,0,0) to (1,0,0),
     the thickness lies in Y direction (in mm if the thickness does not scale with the chord)."""
-    def __init__(self, shapes, frames, positions, labels, scaleThickness, smooth, points):
+    def __init__(self, shapes, frames, positions, labels, scaleThickness, smooth, points, tangentEnds=False):
         shapes = [closedProfile(shape) for shape in shapes]
         normalizers = [normalizer(frame) for frame in frames]
         heights = [1.0 if scaleThickness else frame[4] for frame in frames]
@@ -658,7 +698,7 @@ class ShapeBlend:
             values = [flattenPoints([p for side in s for p in side], height) for s, height in zip(sides, heights)]
             self.build = self.buildSampled
 
-        self.blend = Blend(positions, values, smooth)
+        self.blend = Blend(positions, values, smooth, tangentEnds)
 
 
     def shapeAt(self, fraction):
@@ -955,8 +995,9 @@ def outward(solid):
 
 class Blend:
     """Interpolates lists of numbers given at increasing positions, before the first and after the last position they stay constant.
-    Smooth: monotone cubic curves (PCHIP) through all positions, they do not overshoot. Linear: straight from one position to the next."""
-    def __init__(self, positions, values, smooth):
+    Smooth: monotone cubic curves (PCHIP) through all positions, they do not overshoot. Linear: straight from one position to the next.
+    Tangent ends: smooth, but no change at the first and last position - the array continues a part with that profile tangentially."""
+    def __init__(self, positions, values, smooth, tangentEnds=False):
         self.x = positions
         self.y = values
         self.slopes = None
@@ -972,8 +1013,11 @@ class Blend:
                         w2 = h[k] + 2 * h[k - 1]
                         self.slopes[k][i] = (w1 + w2) / (w1 / delta[k - 1] + w2 / delta[k])
 
-                self.slopes[0][i] = endSlope(h[0], h[1], delta[0], delta[1])
-                self.slopes[-1][i] = endSlope(h[-1], h[-2], delta[-1], delta[-2])
+                if not tangentEnds:
+                    self.slopes[0][i] = endSlope(h[0], h[1], delta[0], delta[1])
+                    self.slopes[-1][i] = endSlope(h[-1], h[-2], delta[-1], delta[-2])
+        elif tangentEnds and n > 1:
+            self.slopes = [[0.0] * len(values[0]) for _ in range(0, n)]   # no change at the profiles
 
 
     def at(self, f):
@@ -1327,12 +1371,33 @@ def snapToProfile(shape, point, tolerance):
     return point
 
 
-def autoAxis(rails, normal, basecenter):
+def autoAxis(rails, normal, basecenter, base=None, planar=False):
     """The Base normal if the rails run roughly in that direction, else the mean direction of the rails.
-    Oriented so that the array starts at the end of the rails next to Base."""
-    d1 = rails[0].end - rails[0].start
-    d2 = rails[1].end - rails[1].start
-    if d1.dot(d2) < 0:
+    Oriented so that the array starts at the end of the rails next to Base (base: its shape).
+    planar (2D mode): if the rails do not overlap along that direction but along the Base normal, the Base normal."""
+    rail1, rail2 = rails
+    d1 = rail1.end - rail1.start
+    d2 = rail2.end - rail2.start
+    # which end of each rail is at Base - if Base is clearly at one end of both rails
+    starts = None
+    if base is not None:
+        outline = Part.Compound(base.Edges)
+        near = [(outline.distToShape(Part.Vertex(rail.start))[0], outline.distToShape(Part.Vertex(rail.end))[0]) for rail in rails]
+        if all(min(a, b) < 0.5 * max(a, b) for a, b in near):
+            starts = [a < b for a, b in near]   # the rail starts at Base
+
+    # is rail 2 drawn the other way round?
+    if starts:
+        reverse = starts[0] != starts[1]
+    else:
+        # the Base normal tells if it can, else the end of a reversed rail is next to the start of the other rail
+        same, other = d1 + d2, d1 - d2
+        along = lambda v: abs(normal.dot(v)) / v.Length if v.Length > epsilon else 0.0
+        if max(along(same), along(other)) >= 0.5 and abs(along(same) - along(other)) >= 0.25:
+            reverse = along(other) > along(same)
+        else:
+            reverse = (rail1.start - rail2.start).Length + (rail1.end - rail2.end).Length > (rail1.start - rail2.end).Length + (rail1.end - rail2.start).Length
+    if reverse:
         d2 = -d2
 
     direction = d1 + d2
@@ -1349,12 +1414,23 @@ def autoAxis(rails, normal, basecenter):
                 if abs(direction.dot(a)) > 0.985:
                     axis = a if direction.dot(a) > 0 else -a
 
+    if planar and not overlap([rail.projectionRange(axis) for rail in rails]) and overlap([rail.projectionRange(normal) for rail in rails]):
+        axis = Vector(normal)
+
+    if starts:
+        # from the rail ends at Base to the other ends
+        away = Vector()
+        for rail, start in zip(rails, starts):
+            away += (rail.end - rail.start) if start else (rail.start - rail.end)
+        return -axis if axis.dot(away) < 0 else axis
+    return startAtBase(axis, rails, basecenter)
+
+
+def startAtBase(axis, rails, basecenter):
+    """axis or -axis: the one that starts at the end of the rails next to basecenter"""
     ends = [p.dot(axis) for rail in rails for p in (rail.start, rail.end)]
     b = basecenter.dot(axis)
-    if abs(b - max(ends)) < abs(b - min(ends)):
-        axis = -axis
-
-    return axis
+    return -axis if abs(b - max(ends)) < abs(b - min(ends)) else axis
 
 
 def makeRib(base, frame, p1, p2, normal, scaleThickness):

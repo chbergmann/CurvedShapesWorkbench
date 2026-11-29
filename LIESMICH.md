@@ -107,11 +107,11 @@ Profile, die Kopien einer Skizze mit anderen Maßen sind (gleiche Kanten), werde
 - Base: Das Profil, bei mehreren Profilen das erste
 - Profiles: Weitere Profile, z.B. in der Mitte und an der Spitze. Jedes gilt dort, wo es entlang der Rails platziert ist, die Elemente dazwischen werden überblendet. Um einem bestehenden Array ein Spitzenprofil hinzuzufügen, es hier eintragen.
 - ProfilePositions: Position jedes Profils: zuerst Base, dann Profiles, auf derselben Skala wie Positions (0.0 = Anfang, 1.0 = Ende des Arrays; ohne Positions erstes und letztes Element). Leer: ergibt sich daraus, wo die Profile platziert sind, siehe Ausgabefenster (Report view)
-- ProfileBlend: Wie sich die Form zwischen mehr als zwei Profilen ändert. smooth: glatte Kurven durch alle Profile, ohne Überschwingen zwischen ihnen. linear: gerade von einem Profil zum nächsten
+- ProfileBlend: Wie sich die Form von Profil zu Profil ändert. smooth: glatte Kurven durch alle Profile, ohne Überschwingen zwischen ihnen (bei zwei Profilen wie linear). linear: gerade von einem Profil zum nächsten. tangent: wie smooth, aber am ersten und am letzten Profil ändert sich die Form nicht. Neben einem Teil mit demselben Profil, z.B. der Flügelwurzel neben dem Flügel, setzen Ober- und Unterseite dieses Teil dann tangential fort - dazu auch die Rails tangential an dessen Rails anschließen und die Elemente gleichmäßig verteilen (Distribution linear), damit der Loft tangential bleibt.
 - InterpolationPoints: Nur für Profile, die sich nicht Kante für Kante überblenden lassen (z.B. ein Kreis und ein Flügelprofil): sie werden mit dieser Anzahl Punkte pro Seite neu abgetastet (höchstens 1000)
 - Rails: Zwei Kurven, an denen die Enden der Profilsehne entlang laufen (z.B. Vorder- und Hinterkante). Eine Rail darf aus mehreren verbundenen Kanten bestehen.
 - Mode: 2D oder 3D, siehe oben
-- Axis: Richtung des Arrays, das erste Element liegt am negativen Ende. Wird automatisch berechnet, wenn 0,0,0: die Normale von Base, wenn die Rails ungefähr in diese Richtung verlaufen, sonst die Richtung der Rails.
+- Axis: Richtung des Arrays, das erste Element liegt am negativen Ende. Wird automatisch berechnet, wenn 0,0,0: die Normale von Base, wenn die Rails ungefähr in diese Richtung verlaufen, sonst die Richtung der Rails. Die berechnete Richtung bleibt in Axis gespeichert; Axis wieder auf 0,0,0 setzen, um sie neu zu berechnen, z.B. nach dem Ändern der Rails. Im 2D Modus entstehen Elemente nur dort, wo es entlang Axis beide Rails gibt.
 - Items: Anzahl der Array Elemente
 - Positions: Position jedes Elements (Werte von 0.0 bis 1.0) -- ersetzt Items
 - OffsetStart: Abstand des ersten Array Elements vom Anfang der Rails (entlang Axis im 2D Modus, entlang der Rails im 3D Modus)

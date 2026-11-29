@@ -112,11 +112,11 @@ Profiles that are copies of one sketch with other dimensions (same edges) are bl
 - Base: The profile to make an array from, the first profile if there are several
 - Profiles: Further profiles, e.g. in the middle and at the tip. Each one applies where it is placed along the rails, the items in between are blended. To add a tip profile to an existing array, add it here.
 - ProfilePositions: Position of every profile: Base first, then Profiles, on the same scale as Positions (0.0 = start, 1.0 = end of the array; without Positions the first and the last item). Empty: taken from where the profiles are placed, see the Report view
-- ProfileBlend: How the shape changes between more than two profiles. smooth: smooth curves through all profiles, without overshooting between them. linear: straight from one profile to the next
+- ProfileBlend: How the shape changes from profile to profile. smooth: smooth curves through all profiles, without overshooting between them (with two profiles the same as linear). linear: straight from one profile to the next. tangent: like smooth, but the shape does not change at the first and the last profile. Next to a part with the same profile, e.g. the wing root next to the wing, the top and bottom surfaces then continue that part tangentially - make the rails tangent to its rails too, and spread the items evenly (Distribution linear) so the loft stays tangent.
 - InterpolationPoints: Only for profiles that cannot be blended edge by edge (e.g. a circle and an airfoil): they are resampled with this number of points per side (at most 1000)
 - Rails: Two curves the ends of the profile chord follow (e.g. leading and trailing edge). A rail may consist of several connected edges.
 - Mode: 2D or 3D, see above
-- Axis: Direction of the array, the first item is at the negative end. Computed automatically if 0,0,0: the normal of Base if the rails run roughly in that direction, otherwise the direction of the rails.
+- Axis: Direction of the array, the first item is at the negative end. Computed automatically if 0,0,0: the normal of Base if the rails run roughly in that direction, otherwise the direction of the rails. The computed direction is kept in Axis; set Axis back to 0,0,0 to compute it again, e.g. after changing the rails. In 2D mode the items are made only where both rails exist along Axis.
 - Items: Nr. of array items
 - Positions: Array of positions for each item (as floats from 0.0 to 1.0) -- overrides Items
 - OffsetStart: Offset of the first item from the start of the rails (along Axis in 2D mode, along the rails in 3D mode)
