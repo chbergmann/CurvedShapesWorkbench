@@ -35,6 +35,16 @@ The hullcurves should lie on or parallel to the XY- XZ- or YZ- plane.
   
 The first curve that you select for CurvedArray creation will be the item that is swept and resized in the bounds of the other selected curves.
 
+#### Several profiles
+The shape can change along the array, e.g. from a round front section to a squarer tail section. Further profiles (Profiles) lie in planes parallel to Base, at the place along Axis where they apply. Every item gets a profile blended from the profiles next to it and is then fitted into the hull curves like Base. Select Base first, then the other profiles and the hull curves: selected objects lying in a plane parallel to Base become Profiles.
+
+- In the directions the hull curves control, only the shape of a profile counts, its size comes from the hull curves. In a direction no hull curve controls (e.g. the height, with only a hull curve in the XY plane), size and place are blended between the profiles too.
+- To keep a shape unchanged over a stretch, use its profile at both ends of the stretch: a copy placed there, or the same profile listed twice with ProfilePositions. E.g. the front profile at 0.0 and 0.3 and the tail profile at 0.7 and 1.0: front and tail keep their shape and the middle blends between them - with ProfileBlend smooth the blend starts and ends gently, without a crease.
+- Profiles with the same edges (e.g. copies of one sketch with other dimensions, or ellipses) are blended edge by edge, exactly. Others (e.g. an ellipse and a rounded rectangle) are resampled with InterpolationPoints points: every item is then one closed curve starting at the top in the middle, so the surface is one seamless face round and along the array - keep MaxLoftSize at least as large as Items.
+- The Report view lists where every profile applies and how the profiles are blended.
+- A profile that is not exactly across Axis (e.g. a slightly tilted sketch) is used as seen along Axis, the Report view says so.
+- Profiles with holes can only be blended if all profiles have the same edges, open and closed profiles cannot be mixed, and Axis must point along X, Y or Z.
+
 #### Parameters
 - Base: The object to make an array from
 - Hullcurves: List of one or more bounding curves
@@ -52,7 +62,11 @@ The first curve that you select for CurvedArray creation will be the item that i
 - DistributionReverse: Reverses the direction of the Distribution algorithm
 - LoftMaxDegree: degree for surface or solid creation. Play with this parameter if your surface or solid looks distorted
 - MaxLoftSize: Maximum size of a loft segment. The surface is created by creating a loft over many array items, however OpenCascade gets very slow and produces artefacts towards the end of the loft when the array gets too large. Therefore the array gets split up intp sub-arrays of up to MaxLoftSize items. Play with this value if a split between segements ends up in a inconvenient spot. Sensible values are between 10 and 50.
-- KeepBase: use the Base object as one of the endpoints of the array
+- KeepBase: use the Base object (with several profiles: the profile at that end) unmodified as one of the endpoints of the array
+- Profiles: Further profiles in planes parallel to Base, e.g. a different tail section. Each one applies where it is placed along Axis, the items in between are blended
+- ProfilePositions: Position of every profile, Base first, then Profiles, on the same scale as Positions (0.0 = first, 1.0 = last item). Empty: taken from where the profiles are placed along Axis
+- ProfileBlend: How the shape changes from profile to profile. smooth: smooth curves through all profiles, without overshooting between them (with two profiles the same as linear). linear: straight from one profile to the next. tangent: like smooth, but the shape does not change at the first and the last profile
+- InterpolationPoints: Only for profiles that cannot be blended edge by edge: they are resampled with this number of points around each profile (at most 2000). More points follow the profiles more closely
 
 Distribution Linear  
 ![Linear](Examples/CurvedArrayLinear.jpg)  

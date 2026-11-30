@@ -140,8 +140,10 @@ def boundbox_from_intersect(curves, pos, normal, doScaleXYZ, nearestpoints=True)
     return FreeCAD.BoundBox(xmin, ymin, zmin, xmax, ymax, zmax)
 
 
-def scaleByBoundbox(shape, boundbox, doScaleXYZ, copy=True):
-    basebbox = shape.BoundBox   
+def scaleByBoundbox(shape, boundbox, doScaleXYZ, copy=True, basebbox=None):
+    """basebbox: the bounding box of shape to fit, if not shape.BoundBox (e.g. a tight one)"""
+    if basebbox is None:
+        basebbox = shape.BoundBox
 
     scalevec = Vector(1, 1, 1)
     if doScaleXYZ[0] and basebbox.XLength > epsilon: scalevec.x = boundbox.XLength / basebbox.XLength
@@ -339,10 +341,15 @@ def makeCurvedArray(Base = None,
                     LoftMaxDegree=5,
                     MaxLoftSize=16,
                     KeepBase='None',
-                    PreserveAspectRatio=False):
+                    PreserveAspectRatio=False,
+                    Profiles=[],
+                    ProfilePositions=[],
+                    ProfileBlend='smooth',
+                    InterpolationPoints=128):
     import CurvedArray
     obj = FreeCAD.ActiveDocument.addObject("Part::FeaturePython","CurvedArray")
-    CurvedArray.CurvedArray(obj, Base, Hullcurves, Axis, Items, Position, OffsetStart, OffsetEnd, Twist, Surface, Solid, Distribution, DistributionReverse, False, Twists, LoftMaxDegree, MaxLoftSize, KeepBase, PreserveAspectRatio)
+    CurvedArray.CurvedArray(obj, Base, Hullcurves, Axis, Items, Position, OffsetStart, OffsetEnd, Twist, Surface, Solid, Distribution, DistributionReverse, False, Twists, LoftMaxDegree, MaxLoftSize, KeepBase, PreserveAspectRatio,
+                            Profiles=Profiles, ProfilePositions=ProfilePositions, ProfileBlend=ProfileBlend, InterpolationPoints=InterpolationPoints)
     if FreeCAD.GuiUp:
         CurvedArray.CurvedArrayViewProvider(obj.ViewObject)
     FreeCAD.ActiveDocument.recompute()

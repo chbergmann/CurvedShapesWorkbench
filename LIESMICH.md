@@ -30,6 +30,16 @@ Base und Hullcurves brauchen nicht miteinanden verbunden sein und sollten in ein
   
 Zuerst das Basisobjekt auswählen, danach die Hüllkurven. Dann ein Curved Array Objekt erstellen.
 
+#### Mehrere Profile
+Die Form kann sich entlang des Arrays ändern, z.B. von einem runden Querschnitt vorne zu einem eckigeren am Heck. Weitere Profile (Profiles) liegen in Ebenen parallel zu Base, an der Stelle entlang Axis, an der sie gelten. Jedes Element bekommt ein Profil, das aus den benachbarten Profilen überblendet wird, und wird dann wie Base in die Hüllkurven eingepasst. Zuerst Base auswählen, dann die anderen Profile und die Hüllkurven: ausgewählte Objekte, die in einer Ebene parallel zu Base liegen, werden zu Profiles.
+
+- In den Richtungen, die die Hüllkurven bestimmen, zählt nur die Form eines Profils, seine Größe kommt von den Hüllkurven. In einer Richtung, die keine Hüllkurve bestimmt (z.B. die Höhe, wenn es nur eine Hüllkurve in der XY Ebene gibt), werden auch Größe und Lage zwischen den Profilen überblendet.
+- Damit eine Form über einen Abschnitt unverändert bleibt, ihr Profil an beiden Enden des Abschnitts verwenden: eine dort platzierte Kopie, oder dasselbe Profil zweimal mit ProfilePositions. Z.B. das vordere Profil bei 0.0 und 0.3 und das hintere bei 0.7 und 1.0: vorne und hinten bleibt die Form erhalten, dazwischen wird überblendet - mit ProfileBlend smooth beginnt und endet der Übergang sanft, ohne Knick.
+- Profile mit denselben Kanten (z.B. Kopien einer Skizze mit anderen Maßen, oder Ellipsen) werden Kante für Kante exakt überblendet. Andere (z.B. eine Ellipse und ein abgerundetes Rechteck) werden mit InterpolationPoints Punkten neu abgetastet: jedes Element ist dann eine geschlossene Kurve, die oben in der Mitte beginnt, so dass die Oberfläche eine einzige nahtlose Fläche rundherum und entlang des Arrays ist - MaxLoftSize mindestens so groß wie Items wählen.
+- Das Ausgabefenster (Report view) zeigt, wo jedes Profil gilt und wie die Profile überblendet werden.
+- Ein Profil, das nicht genau quer zu Axis liegt (z.B. eine leicht geneigte Skizze), wird so verwendet, wie es entlang Axis gesehen aussieht, das Ausgabefenster (Report view) weist darauf hin.
+- Profile mit Löchern lassen sich nur überblenden, wenn alle Profile dieselben Kanten haben, offene und geschlossene Profile lassen sich nicht mischen, und Axis muss entlang X, Y oder Z zeigen.
+
 #### Parameters
 - Base: Das Basisobjekt
 - Hullcurves: Eine oder mehrere Hüllkurven        
@@ -44,7 +54,11 @@ Zuerst das Basisobjekt auswählen, danach die Hüllkurven. Dann ein Curved Array
 - DistributionReverse: Kehrt die Richtung des Distrubution Algorithmus um
 - LoftMaxDegree: Gradzahl für die Erstellung von Oberflächen und Festkörpern. 
 - MaxLoftSize: Maximale Anzahl von Elementen für die Erstellung von Oberfächen und Festkörpern  
-- KeepBase: Basisobjekt als erstes oder letztes Array Element benutzen
+- KeepBase: Basisobjekt (bei mehreren Profilen: das Profil an diesem Ende) unverändert als erstes oder letztes Array Element benutzen
+- Profiles: Weitere Profile in Ebenen parallel zu Base, z.B. ein anderer Querschnitt am Heck. Jedes gilt dort, wo es entlang Axis liegt, die Elemente dazwischen werden überblendet
+- ProfilePositions: Position jedes Profils, zuerst Base, dann Profiles, im selben Maßstab wie Positions (0.0 = erstes, 1.0 = letztes Element). Leer: ergibt sich daraus, wo die Profile entlang Axis liegen
+- ProfileBlend: Wie sich die Form von Profil zu Profil ändert. smooth: glatte Kurven durch alle Profile, ohne Überschwingen zwischen ihnen (bei zwei Profilen wie linear). linear: gerade von einem Profil zum nächsten. tangent: wie smooth, aber am ersten und am letzten Profil ändert sich die Form nicht
+- InterpolationPoints: Nur für Profile, die sich nicht Kante für Kante überblenden lassen: sie werden mit dieser Anzahl Punkte rundherum neu abgetastet (höchstens 2000). Mehr Punkte folgen den Profilen genauer
 - PreserveAspectRatio: Das Verhältnis von Höhe/Breite von Base wird beibehalten. Nützlich falls nur eine hullcurve existiert. Siehe [Fishing Lure example](#-fishing-lure).
 
 Distribution Linear  

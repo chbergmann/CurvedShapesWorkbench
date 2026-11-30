@@ -11,6 +11,7 @@ import FreeCAD
 from FreeCAD import Vector
 import Part
 import CurvedShapes
+from ProfileBlending import ProfileError, PROFILE_BLENDS, Blend, exactCurves, sameStructure, flattenPoints, unflattenPoints, profileWires, goldenMinimum
 if FreeCAD.GuiUp:
     import FreeCADGui
 
@@ -24,12 +25,7 @@ UNIT_FRAME = (Vector(0, 0, 0), Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)
 AXIS_TIP = QT_TRANSLATE_NOOP("App::Property", "Direction of the array, the first item is at the negative end. 0,0,0: computed automatically and then kept here - set 0,0,0 again to compute it anew, e.g. after changing the rails")
 
 # 'tangent' came later: onDocumentRestored adds it to older documents
-PROFILE_BLENDS = ['smooth', 'linear', 'tangent']
 PROFILE_BLEND_TIP = QT_TRANSLATE_NOOP("App::Property", "How the shape changes from profile to profile. smooth: smooth curves through all profiles (with two profiles: linear). linear: straight from one profile to the next. tangent: like smooth, but the shape does not change at the first and last profile, so next to a part with that profile (e.g. a wing root) the surface continues it tangentially, if the rails are tangent to its rails too")
-
-
-class ProfileError(Exception):
-    pass
 
 
 class CurvedRailsArray:
@@ -762,90 +758,6 @@ def attachFrame(shape):
     return (q0, chord, Vector(0, 0, 1).cross(chord), Vector(0, 0, 1), length)
 
 
-def exactCurves(shape, normalize):
-    """The edges of shape as B-splines in normalized coordinates (circles and arcs exact, as rational B-splines), None if that is not possible"""
-    try:
-        edges = shape.toNurbs().Edges
-    except Exception:
-        return None
-
-    if len(edges) != len(shape.Edges):
-        return None
-
-    curves = []
-    for edge in edges:
-        try:
-            bspline = edge.Curve.toBSpline(edge.FirstParameter, edge.LastParameter)
-        except Exception:
-            return None
-
-        knots = bspline.getKnots()
-        width = knots[-1] - knots[0]
-        if width < epsilon:
-            return None
-
-        curves.append({'degree': bspline.Degree,
-                       'periodic': bspline.isPeriodic(),
-                       'rational': bspline.isRational(),
-                       'mults': list(bspline.getMultiplicities()),
-                       'knots': [(k - knots[0]) / width for k in knots],
-                       'poles': [normalize(p) for p in bspline.getPoles()],
-                       'weights': list(bspline.getWeights()),
-                       'points': [normalize(p) for p in edge.discretize(Number=17)]})
-
-    return curves
-
-
-def sameStructure(profiles):
-    """True if all profiles consist of the same kind of B-splines at the same places, so their poles can be blended"""
-    if any(curves is None for curves in profiles):
-        return False
-
-    first = profiles[0]
-    turn = turning(first)
-    for curves in profiles[1:]:
-        if len(curves) != len(first):
-            return False
-
-        # a profile turned over runs the other way round
-        other = turning(curves)
-        if turn * other < 0 and min(abs(turn), abs(other)) > 1e-3:
-            return False
-
-        for a, b in zip(first, curves):
-            if any(a[key] != b[key] for key in ('degree', 'periodic', 'rational', 'mults')) or len(a['poles']) != len(b['poles']):
-                return False
-            if any(abs(x - y) > 1e-9 for x, y in zip(a['knots'], b['knots'])):
-                return False
-            # the edges must be in the same order, run in the same direction and lie on the same side of the chord
-            if any((a['points'][i] - b['points'][i]).Length > 0.5 for i in (0, -1)):
-                return False
-            m, n = a['points'][8], b['points'][8]
-            if m.y * n.y < 0 and min(abs(m.y), abs(n.y)) > 0.02:
-                return False
-
-    return True
-
-
-def turning(curves):
-    """Signed area swept by the edges in their direction"""
-    return sum(p.x * q.y - q.x * p.y for c in curves for p, q in zip(c['points'], c['points'][1:]))
-
-
-def flattenPoints(points, height):
-    """x, y * height and z of all points in one list"""
-    values = []
-    for p in points:
-        values += [p.x, p.y * height, p.z]
-
-    return values
-
-
-def unflattenPoints(values, start, count):
-    """count points from a list made by flattenPoints, beginning at index start"""
-    return [Vector(*values[start + 3 * k:start + 3 * k + 3]) for k in range(0, count)]
-
-
 def closedProfile(shape):
     """The profile with a small gap (e.g. an open trailing edge) closed by a straight line, else unchanged"""
     chains = edgeChains(shape)
@@ -904,20 +816,6 @@ def sampleSides(shape, normalize, params, label):
     polygon = a + b[-2:0:-1]
     area = sum(p.x * q.y - q.x * p.y for p, q in zip(polygon, polygon[1:] + polygon[:1]))
     return [b, a] if area > 0 else [a, b]
-
-
-def profileWires(edges):
-    """The edges joined to wires"""
-    wires = []
-    for chain in Part.sortEdges(edges):
-        try:
-            wires.append(Part.Wire(chain))
-        except Exception:
-            return Part.makeCompound(edges)
-
-    if len(wires) == 1:
-        return wires[0]
-    return Part.makeCompound(wires)
 
 
 def loftRibs(ribs, solid, maxDegree, maxLoftSize):
@@ -991,85 +889,6 @@ def outward(solid):
     if solid.ShapeType == 'Solid' and solid.Volume < 0:
         solid.reverse()
     return solid
-
-
-class Blend:
-    """Interpolates lists of numbers given at increasing positions, before the first and after the last position they stay constant.
-    Smooth: monotone cubic curves (PCHIP) through all positions, they do not overshoot. Linear: straight from one position to the next.
-    Tangent ends: smooth, but no change at the first and last position - the array continues a part with that profile tangentially."""
-    def __init__(self, positions, values, smooth, tangentEnds=False):
-        self.x = positions
-        self.y = values
-        self.slopes = None
-        n = len(positions)
-        if smooth and n > 2:
-            h = [positions[k + 1] - positions[k] for k in range(0, n - 1)]
-            self.slopes = [[0.0] * len(values[0]) for _ in range(0, n)]
-            for i in range(0, len(values[0])):
-                delta = [(values[k + 1][i] - values[k][i]) / h[k] for k in range(0, n - 1)]
-                for k in range(1, n - 1):
-                    if delta[k - 1] * delta[k] > 0:
-                        w1 = 2 * h[k] + h[k - 1]
-                        w2 = h[k] + 2 * h[k - 1]
-                        self.slopes[k][i] = (w1 + w2) / (w1 / delta[k - 1] + w2 / delta[k])
-
-                if not tangentEnds:
-                    self.slopes[0][i] = endSlope(h[0], h[1], delta[0], delta[1])
-                    self.slopes[-1][i] = endSlope(h[-1], h[-2], delta[-1], delta[-2])
-        elif tangentEnds and n > 1:
-            self.slopes = [[0.0] * len(values[0]) for _ in range(0, n)]   # no change at the profiles
-
-
-    def at(self, f):
-        x = self.x
-        if f <= x[0]:
-            return self.y[0]
-        if f >= x[-1]:
-            return self.y[-1]
-
-        k = max(i for i in range(0, len(x) - 1) if x[i] <= f)
-        h = x[k + 1] - x[k]
-        t = (f - x[k]) / h
-        y0 = self.y[k]
-        y1 = self.y[k + 1]
-        if self.slopes is None:
-            return [a + t * (b - a) for a, b in zip(y0, y1)]
-
-        h00 = (1 + 2 * t) * (1 - t) ** 2
-        h10 = t * (1 - t) ** 2
-        h01 = t * t * (3 - 2 * t)
-        h11 = t * t * (t - 1)
-        return [h00 * a + h10 * h * da + h01 * b + h11 * h * db for a, b, da, db in zip(y0, y1, self.slopes[k], self.slopes[k + 1])]
-
-
-def endSlope(h0, h1, m0, m1):
-    """Slope at the first or last position of a monotone cubic"""
-    d = ((2 * h0 + h1) * m0 - h0 * m1) / (h0 + h1)
-    if d * m0 <= 0:
-        return 0.0
-    if m0 * m1 <= 0 and abs(d) > abs(3 * m0):
-        return 3 * m0
-    return d
-
-
-def goldenMinimum(function, a, b, iterations=60):
-    """x in [a, b] where function has its minimum"""
-    g = (math.sqrt(5) - 1) / 2
-    c = b - g * (b - a)
-    d = a + g * (b - a)
-    fc = function(c)
-    fd = function(d)
-    for _ in range(0, iterations):
-        if fc < fd:
-            b, d, fd = d, c, fc
-            c = b - g * (b - a)
-            fc = function(c)
-        else:
-            a, c, fc = c, d, fd
-            d = a + g * (b - a)
-            fd = function(d)
-
-    return (a + b) / 2
 
 
 class Rail:

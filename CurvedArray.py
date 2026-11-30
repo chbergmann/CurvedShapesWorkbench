@@ -4,7 +4,7 @@ from PySide.QtCore import QT_TRANSLATE_NOOP
 __title__ = "CurvedArray"
 __author__ = "Christian Bergmann"
 __license__ = "LGPL 2.1"
-__doc__ = QT_TRANSLATE_NOOP("CurvedArray", "Creates an array and resizes the items in the bounds of curves in the XY, XZ or YZ plane.")
+__doc__ = QT_TRANSLATE_NOOP("CurvedArray", "Creates an array and resizes the items in the bounds of curves in the XY, XZ or YZ plane. Select the profile first, then the bounding curves. Further selected profiles, lying in planes parallel to the first one, are blended along the array.")
 
 import os
 import FreeCAD
@@ -12,12 +12,15 @@ from FreeCAD import Vector
 import Part
 import CompoundTools.Explode
 import CurvedShapes
+from ProfileBlending import ProfileError, PROFILE_BLENDS, Blend, exactCurves, sameStructure, flattenPoints, unflattenPoints, profileWires
 if FreeCAD.GuiUp:
     import FreeCADGui
 
 
 epsilon = CurvedShapes.epsilon
 translate = FreeCAD.Qt.translate
+
+PROFILE_BLEND_TIP = QT_TRANSLATE_NOOP("App::Property", "How the shape changes from profile to profile. smooth: smooth curves through all profiles (with two profiles: linear). linear: straight from one profile to the next. tangent: like smooth, but the shape does not change at the first and last profile, so the surface continues a part with that profile tangentially")
 
 class CurvedArray:
     def __init__(self, 
@@ -38,7 +41,11 @@ class CurvedArray:
                  LoftMaxDegree=5,
                  MaxLoftSize=16,
                  KeepBase='None',
-                 PreserveAspectRatio=False):
+                 PreserveAspectRatio=False,
+                 Profiles=[],
+                 ProfilePositions=[],
+                 ProfileBlend='smooth',
+                 InterpolationPoints=128):
         CurvedShapes.addObjectProperty(obj, "App::PropertyLink", "Base", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "The object to make an array from")).Base = base
         CurvedShapes.addObjectProperty(obj, "App::PropertyLinkList", "Hullcurves", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "Bounding curves. Use a single curve with PreserveAspectRatio to scale the Base shape uniformly.")).Hullcurves = hullcurves
         CurvedShapes.addObjectProperty(obj, "App::PropertyVector", "Axis", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "Direction axis")).Axis = axis
@@ -60,10 +67,23 @@ class CurvedArray:
         obj.Distribution = Distribution
         obj.KeepBase = ['None', 'First', 'Last']
         obj.KeepBase = KeepBase
+        self.addProfileProperties(obj)
+        obj.Profiles = Profiles
+        obj.ProfilePositions = ProfilePositions
+        obj.ProfileBlend = ProfileBlend
+        obj.InterpolationPoints = InterpolationPoints
         self.extract = extract
         self.doScaleXYZ = []
         self.doScaleXYZsum = [False, False, False]
         obj.Proxy = self
+
+
+    def addProfileProperties(self, obj):
+        """Properties for blending several profiles"""
+        CurvedShapes.addObjectProperty(obj, "App::PropertyLinkList", "Profiles", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "Further profiles, e.g. a different tail section, in planes parallel to Base. Each one applies where it is placed along Axis, the items in between are blended. A profile at two positions keeps its shape between them"), init_val=[])
+        CurvedShapes.addObjectProperty(obj, "App::PropertyFloatList", "ProfilePositions", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "Position of every profile: Base first, then Profiles, on the same scale as Positions (0.0 = first, 1.0 = last item). Empty: taken from where the profiles are placed along Axis, the Report view shows them"), init_val=[])
+        CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "ProfileBlend", "CurvedArray", PROFILE_BLEND_TIP, init_val=list(PROFILE_BLENDS))
+        CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "InterpolationPoints", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "Only for profiles that cannot be blended edge by edge (e.g. a circle and a rounded rectangle): they are resampled with this number of points around each profile (at most 2000). More points follow the profiles more closely"), init_val=128)
 
 
     def makeRibs(self, obj):
@@ -105,8 +125,19 @@ class CurvedArray:
         if obj.Axis.z < 0: startvec.z = curvebox.ZMax
         pos0 = startvec + (obj.OffsetStart * obj.Axis)
 
+        blend = None
+        if profileObjects(obj)[1:]:
+            try:
+                blend = SectionBlend(obj, profileObjects(obj), pos0, deltavec, self.doScaleXYZsum)
+            except ProfileError as ex:
+                FreeCAD.Console.PrintError(str(ex) + "\n")
+                obj.Shape = Part.Shape()
+                obj.Placement = pl
+                return
+
         if (not hasattr(obj,"Positions") or len(obj.Positions) == 0):
             for x in range(0, sections):
+                d = 0.0
                 if sections > 1:
                     d = CurvedShapes.distribute(x / (sections - 1), obj.Distribution, obj.DistributionReverse)
 
@@ -114,19 +145,19 @@ class CurvedArray:
                 else:
                     posvec = pos0
 
-                rib = self.makeRibRotate(obj, posvec, x, d, ribs)
+                rib = self.makeRibRotate(obj, posvec, x, d, ribs, blend.shapeAt(d) if blend else None)
         else:
             x = 0
             for p in obj.Positions:
                 posvec = pos0 + (deltavec * p) 
 
-                rib = self.makeRibRotate(obj, posvec, x, x / len(obj.Positions), ribs)
+                rib = self.makeRibRotate(obj, posvec, x, x / len(obj.Positions), ribs, blend.shapeAt(p) if blend else None)
                 x = x + 1
 
         if (obj.KeepBase == 'First'):
-            ribs[0] = obj.Base.Shape.copy()
+            ribs[0] = (blend.first if blend else obj.Base.Shape).copy()
         elif (obj.KeepBase == 'Last'):
-            ribs[-1] = obj.Base.Shape.copy()
+            ribs[-1] = (blend.last if blend else obj.Base.Shape).copy()
         
         if (obj.Surface or obj.Solid) and obj.Items > 1:
             obj.Shape = CurvedShapes.makeSurfaceSolid(ribs, obj.Solid, maxDegree=obj.LoftMaxDegree, maxLoftSize=obj.MaxLoftSize)
@@ -140,8 +171,8 @@ class CurvedArray:
             obj.ViewObject.hide()
 
 
-    def makeRibRotate(self, obj, posvec, x, d, ribs):
-        dolly = self.makeRib(obj, posvec)
+    def makeRibRotate(self, obj, posvec, x, d, ribs, shape=None):
+        dolly = self.makeRib(obj, posvec, shape)
         if dolly:
             if x < len(obj.Twists):
                 dolly = dolly.rotate(dolly.BoundBox.Center, obj.Axis, obj.Twists[x])
@@ -151,7 +182,13 @@ class CurvedArray:
             ribs.append(dolly)
 
 
-    def makeRib(self, obj, posvec):
+    def makeRib(self, obj, posvec, shape=None):
+        """shape: the profile of this item (blended from several profiles), else Base"""
+        box = None
+        if shape is None:
+            shape = obj.Base.Shape
+        else:
+            box = tightBox(shape)   # a blended B-spline's BoundBox can be much larger than the curve
         bbox = CurvedShapes.boundbox_from_intersect(obj.Hullcurves, posvec, obj.Axis, self.doScaleXYZ, False)
         if not bbox:
             return None
@@ -164,13 +201,14 @@ class CurvedArray:
 
         doScaleXYZ = self.doScaleXYZsum
         if hasattr(obj, 'PreserveAspectRatio') and obj.PreserveAspectRatio and len(obj.Hullcurves) == 1:
-            bbox, doScaleXYZ = self._applyAspectRatio(obj, bbox, list(self.doScaleXYZsum))
+            bbox, doScaleXYZ = self._applyAspectRatio(obj, bbox, list(self.doScaleXYZsum), box)
 
-        return CurvedShapes.scaleByBoundbox(obj.Base.Shape, bbox, doScaleXYZ, copy=True)
+        return CurvedShapes.scaleByBoundbox(shape, bbox, doScaleXYZ, copy=True, basebbox=box)
 
 
-    def _applyAspectRatio(self, obj, bbox, doScaleXYZ):
-        basebbox = obj.Base.Shape.BoundBox
+    def _applyAspectRatio(self, obj, bbox, doScaleXYZ, basebbox=None):
+        if basebbox is None:
+            basebbox = obj.Base.Shape.BoundBox
         ax = obj.Axis
 
         axabs = [abs(ax.x), abs(ax.y), abs(ax.z)]
@@ -259,6 +297,8 @@ class CurvedArray:
 
 
     def onChanged(self, fp, prop):
+        if not hasattr(fp, 'InterpolationPoints'):
+            self.addProfileProperties(fp) # backwards compatibility - this upgrades older documents
         if not hasattr(fp, 'LoftMaxDegree'):
             CurvedShapes.addObjectProperty(fp, "App::PropertyInteger", "LoftMaxDegree", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "Max Degree for Surface or Solid"), init_val=5) # backwards compatibility - this upgrades older documents
         if not hasattr(fp, 'MaxLoftSize'):
@@ -280,6 +320,290 @@ class CurvedArray:
             if outOfBounds:
                 FreeCAD.Console.PrintWarning(translate("Curved Shapes", "Some positions are out of bounds, should all be between 0.0 and 1.0, inclusive\n"))
 
+        if prop == "ProfilePositions" and any(p < 0.0 or p > 1.0 for p in fp.ProfilePositions):
+            FreeCAD.Console.PrintWarning(translate("Curved Shapes", "CurvedArray: some ProfilePositions are out of bounds, should all be between 0.0 and 1.0, inclusive") + "\n")
+
+
+def profileObjects(obj):
+    """Base and the further profiles that have a shape"""
+    profiles = [obj.Base] + list(getattr(obj, "Profiles", []))
+    return [o for o in profiles if o is not None and o != obj and hasattr(o, "Shape") and not o.Shape.isNull()]
+
+
+class SectionBlend:
+    """Profiles blended along the array. Every profile is reduced to its shape across Axis: its bounding box becomes the
+    unit square. The blended shape is put into the bounding box of Base where the hull curves scale it - so it is fitted
+    to them like Base - and into the bounding box blended between the profiles where they do not."""
+    def __init__(self, obj, profiles, pos0, deltavec, scaled):
+        axis = obj.Axis
+        size = [abs(axis.x), abs(axis.y), abs(axis.z)]
+        self.primary = size.index(max(size))
+        if sorted(size)[1] > 1e-6 * max(size):
+            raise ProfileError(translate("Curved Shapes", "CurvedArray: several profiles need an Axis along X, Y or Z"))
+
+        self.cross = [i for i in range(0, 3) if i != self.primary]
+        self.scaled = [bool(scaled[i]) for i in self.cross]
+        labels = [o.Label for o in profiles]
+        shapes = [o.Shape for o in profiles]
+        boxes = [tightBox(o.Shape) for o in profiles]
+        # a profile not exactly across Axis (e.g. a tilted sketch) is used as seen along Axis
+        self.depths = []
+        for label, box in zip(labels, boxes):
+            across = [boxLength(box, i) for i in self.cross]
+            if min(across) < 1e-6 * max(max(across), epsilon):
+                raise ProfileError(translate("Curved Shapes", "CurvedArray: profile %s has no width across Axis in one direction (%.2f x %.2f mm), e.g. a sketch lying along Axis. Profiles are cross-sections, like Base") % ((label,) + tuple(across)))
+            depth = boxLength(box, self.primary)
+            self.depths.append(depth if depth > 0.01 * max(across) else 0.0)
+
+        base = boxes[0]
+        self.level = boxMin(base, self.primary)
+        self.baseBox = [(boxMin(base, i), boxLength(base, i)) for i in self.cross]
+        self.positions, self.sources = profilePositions(obj, boxes, labels, self.primary, pos0, deltavec)
+
+        order = sorted(range(0, len(profiles)), key=lambda k: self.positions[k])
+        self.first = shapes[order[0]]
+        self.last = shapes[order[-1]]
+        self.labels = labels
+        normalizers = [self.normalizer(box) for box in boxes]
+        # in the directions the hull curves do not scale, size and place come from the profiles
+        extents = [[v for i, ok in zip(self.cross, self.scaled) if not ok for v in (boxMin(box, i), boxLength(box, i))] for box in boxes]
+        curves = [exactCurves(shape, normalize) for shape, normalize in zip(shapes, normalizers)]
+        # a closed curve of one edge (circle, ellipse) starts anywhere: blending the poles of such curves that start at
+        # different places distorts the shape
+        self.exact = sameStructure([curves[k] for k in order]) and not (len(curves[0]) == 1 and any(
+            (c[0]['points'][0] - c[0]['points'][-1]).Length < 1e-6 and (c[0]['points'][0] - curves[0][0]['points'][0]).Length > 0.05 for c in curves))
+        self.points = min(max(int(obj.InterpolationPoints), 8), 2000)
+        if self.exact:
+            # same edges in all profiles (e.g. copies of one sketch with other dimensions): blend the poles, exact
+            self.curves = curves[0]
+            values = [flattenPoints([p for c in profile for p in c['poles']], 1.0) + [w for c in profile for w in c['weights']] for profile in curves]
+        else:
+            # resample every profile with the same number of points, closed ones from the top in the middle, counterclockwise
+            samples = [sampleProfile(shape, normalize, self.points, label) for shape, normalize, label in zip(shapes, normalizers, labels)]
+            kinds = set(closed for closed, _ in samples)
+            if len(kinds) > 1:
+                closed = ", ".join(label for label, (c, _) in zip(labels, samples) if c)
+                opened = ", ".join(label for label, (c, _) in zip(labels, samples) if not c)
+                raise ProfileError(translate("Curved Shapes", "CurvedArray: open and closed profiles cannot be blended (closed: %s; open: %s)") % (closed, opened))
+            self.closed = kinds.pop()
+            values = [flattenPoints(points, 1.0) for _, points in samples]
+
+        self.count = len(values[0])
+        values = [v + e for v, e in zip(values, extents)]
+        self.blend = Blend([self.positions[k] for k in order], [values[k] for k in order], obj.ProfileBlend != 'linear', obj.ProfileBlend == 'tangent')
+        reportProfiles(obj, self)
+
+
+    def normalizer(self, box):
+        """Function mapping a point of a profile to (u, v, 0): its place in the profile's bounding box across Axis"""
+        frames = [(boxMin(box, i), boxLength(box, i)) for i in self.cross]
+        def normalize(point):
+            c = [point.x, point.y, point.z]
+            return Vector(*[(c[i] - m) / l if l > epsilon else 0.5 for i, (m, l) in zip(self.cross, frames)] + [0.0])
+        return normalize
+
+
+    def place(self, extents):
+        """Function mapping (u, v, 0) back into space: into the box of Base where the hull curves scale, else into extents"""
+        frames = []
+        k = 0
+        for (m, l), ok in zip(self.baseBox, self.scaled):
+            if ok:
+                frames.append((m, l))
+            else:
+                frames.append((extents[k], extents[k + 1]))
+                k += 2
+        def placed(point):
+            c = [0.0, 0.0, 0.0]
+            c[self.primary] = self.level
+            for i, (m, l), value in zip(self.cross, frames, (point.x, point.y)):
+                c[i] = m + value * l
+            return Vector(*c)
+        return placed
+
+
+    def shapeAt(self, fraction):
+        """The profile of the item at the fraction (0.0 = first, 1.0 = last item), in the plane of Base"""
+        values = self.blend.at(fraction)
+        place = self.place(values[self.count:])
+        if self.exact:
+            count = sum(len(c['poles']) for c in self.curves)
+            weights = values[3 * count:self.count]
+            edges = []
+            i = 0
+            for c in self.curves:
+                n = len(c['poles'])
+                bspline = Part.BSplineCurve()
+                bspline.buildFromPolesMultsKnots([place(p) for p in unflattenPoints(values, 3 * i, n)], c['mults'], c['knots'], c['periodic'], c['degree'], weights[i:i + n], c['rational'])
+                edges.append(bspline.toShape())
+                i += n
+            return profileWires(edges)
+
+        points = [place(p) for p in unflattenPoints(values, 0, self.points)]
+        bspline = Part.BSplineCurve()
+        if self.closed:
+            bspline.interpolate(Points=points, PeriodicFlag=True, Parameters=[k / self.points for k in range(0, self.points + 1)], Tolerance=1e-9)
+        else:
+            bspline.interpolate(Points=points, Parameters=[k / (self.points - 1) for k in range(0, self.points)], Tolerance=1e-9)
+        return Part.Wire(bspline.toShape())
+
+
+def tightBox(shape):
+    """Bounding box touching the curves (BoundBox of a B-spline encloses its poles)"""
+    try:
+        return shape.optimalBoundingBox()
+    except Exception:
+        return shape.BoundBox
+
+
+def boxMin(box, i):
+    return (box.XMin, box.YMin, box.ZMin)[i]
+
+
+def boxLength(box, i):
+    return (box.XLength, box.YLength, box.ZLength)[i]
+
+
+def profilePositions(obj, boxes, labels, primary, pos0, deltavec):
+    """Where every profile applies (0.0 = first item, 1.0 = last item) and how that was found: from ProfilePositions,
+    where the profile is placed along Axis, or (profiles sharing a position) the order of the profiles"""
+    count = len(boxes)
+    positions = list(obj.ProfilePositions)
+    if positions and len(positions) != count:
+        FreeCAD.Console.PrintWarning(translate("Curved Shapes", "CurvedArray: ProfilePositions has %d values for %d profiles (Base and Profiles), it is ignored") % (len(positions), count) + "\n")
+        positions = []
+
+    if positions:
+        return [min(max(p, 0.0), 1.0) for p in positions], ['explicit'] * count
+
+    length = [deltavec.x, deltavec.y, deltavec.z][primary]
+    start = [pos0.x, pos0.y, pos0.z][primary]
+    if abs(length) < epsilon:
+        return [k / max(count - 1, 1) for k in range(0, count)], ['order'] * count
+
+    located = [(boxMin(box, primary) + boxLength(box, primary) / 2 - start) / length for box in boxes]
+    positions = [min(max(p, 0.0), 1.0) for p in located]
+    sources = ['beyond' if abs(p - q) > 1e-9 else 'placed' for p, q in zip(positions, located)]
+    if len(set(round(p, 6) for p in positions)) < count:
+        FreeCAD.Console.PrintWarning(translate("Curved Shapes", "CurvedArray: some profiles share a position along Axis, they are spaced evenly in the order of Base and Profiles. Use ProfilePositions to place them") + "\n")
+        return [k / (count - 1) for k in range(0, count)], ['order'] * count
+
+    return positions, sources
+
+
+def sampleProfile(shape, normalize, count, label):
+    """(closed, points): count points of a profile in normalized coordinates, at equal distances along it in normalized
+    coordinates - so profiles of the same shape in boxes of other proportions get the same points.
+    Closed profile: counterclockwise, from the top in the middle. Open profile: from the end on the left (bottom)."""
+    chains = Part.sortEdges([e for e in shape.Edges if e.Length > epsilon])
+    if len(chains) != 1:
+        raise ProfileError(translate("Curved Shapes", "CurvedArray: profile %s has %d separate curves (e.g. a hole). Profiles with holes can only be blended if all profiles have the same edges, e.g. copies of one sketch") % (label, len(chains)))
+
+    wire = Part.Wire(chains[0])
+    length = wire.Length
+    dense = wire.discretize(Number=max(2000, 20 * count))
+    gap = (dense[0] - dense[-1]).Length
+    closed = gap <= 0.02 * length
+    flat = [normalize(p) for p in dense]
+    if not closed:
+        if (flat[-1].x, flat[-1].y) < (flat[0].x, flat[0].y):
+            dense.reverse()
+            flat.reverse()
+        return False, [normalize(p) for p in alongPolyline(dense, flat, [k / (count - 1) for k in range(0, count)], wire)]
+
+    if gap > 0:
+        dense.append(dense[0])
+        flat.append(flat[0])
+    area = sum(p.x * q.y - q.x * p.y for p, q in zip(flat, flat[1:]))
+    if area < 0:
+        dense.reverse()
+        flat.reverse()
+
+    # the seam: where the profile crosses the middle (u = 0.5) at the top
+    seam = None
+    for k in range(0, len(flat) - 1):
+        a, b = flat[k], flat[k + 1]
+        if (a.x - 0.5) * (b.x - 0.5) <= 0 and a.x != b.x:
+            t = (0.5 - a.x) / (b.x - a.x)
+            v = a.y + t * (b.y - a.y)
+            if seam is None or v > seam[0]:
+                seam = (v, k, t)
+    if seam is None:
+        k = max(range(0, len(flat) - 1), key=lambda i: flat[i].y)
+        seam = (flat[k].y, k, 0.0)
+
+    _, k, t = seam
+    start = dense[k] + (dense[k + 1] - dense[k]) * t
+    loop = [start] + dense[k + 1:-1] + dense[:k + 1] + [start]
+    start = flat[k] + (flat[k + 1] - flat[k]) * t
+    flatloop = [start] + flat[k + 1:-1] + flat[:k + 1] + [start]
+    return True, [normalize(p) for p in alongPolyline(loop, flatloop, [i / count for i in range(0, count)], wire)]
+
+
+def alongPolyline(points, flat, fractions, wire):
+    """Points at the fractions of the length of a polyline, measured along flat (the same polyline in normalized
+    coordinates), moved onto the wire the polyline was made from"""
+    lengths = [0.0]
+    for a, b in zip(flat, flat[1:]):
+        lengths.append(lengths[-1] + (b - a).Length)
+    total = lengths[-1]
+    result = []
+    k = 0
+    for f in fractions:
+        target = f * total
+        while k < len(lengths) - 2 and lengths[k + 1] < target:
+            k += 1
+        step = lengths[k + 1] - lengths[k]
+        t = (target - lengths[k]) / step if step > 0 else 0.0
+        p = points[k] + (points[k + 1] - points[k]) * t
+        try:
+            p = Vector(wire.distToShape(Part.Vertex(p))[1][0][0])
+        except Exception:
+            pass
+        result.append(p)
+    return result
+
+
+def reportProfiles(obj, blend):
+    """Tells in the Report view where every profile applies and how - once, not on every recompute"""
+    sources = {'placed': translate("Curved Shapes", "placed along Axis"),
+               'beyond': translate("Curved Shapes", "placed beyond the end of the array, applies at the end"),
+               'order': translate("Curved Shapes", "spaced evenly in the order of Base and Profiles"),
+               'explicit': translate("Curved Shapes", "from ProfilePositions")}
+    lines = [translate("Curved Shapes", "CurvedArray: profiles of %s (in the order of ProfilePositions: Base, Profiles)") % obj.Label]
+    for label, position, source, depth in zip(blend.labels, blend.positions, blend.sources, blend.depths):
+        line = translate("Curved Shapes", "%s at %.3f: %s") % (label, round(position, 3) + 0.0, sources[source])  # + 0.0: no -0.000
+        if depth:
+            line += "; " + translate("Curved Shapes", "not flat across Axis (it spans %.2f mm along Axis): its outline seen along Axis is used") % depth
+        lines.append(line)
+    if blend.exact:
+        lines.append(translate("Curved Shapes", "The profiles are blended edge by edge."))
+    else:
+        lines.append(translate("Curved Shapes", "The profiles are resampled with %d points around each profile (InterpolationPoints).") % blend.points)
+
+    text = "\n    ".join(lines)
+    if getattr(obj.Proxy, "report", None) != text:
+        obj.Proxy.report = text
+        FreeCAD.Console.PrintMessage(text + "\n")
+
+
+def splitSelection(objects):
+    """(base, profiles, hullcurves) from selected objects: the profile first, then the bounding curves. Further objects
+    lying in planes parallel to the first one are further profiles"""
+    if not objects:
+        return None, [], []
+    base = objects[0]
+    profiles, hullcurves = [], []
+    normal = CurvedShapes.getNormal(base) if hasattr(base, "Shape") else Vector(0, 0, 1)
+    size = [abs(normal.x), abs(normal.y), abs(normal.z)]
+    primary = size.index(max(size))
+    for o in objects[1:]:
+        if hasattr(o, "Shape") and not o.Shape.isNull() and boxLength(o.Shape.BoundBox, primary) < epsilon and len(o.Shape.Edges) > 0:
+            profiles.append(o)
+        else:
+            hullcurves.append(o)
+    return base, profiles, hullcurves
+
 
 #background compatibility
 CurvedArrayWorker = CurvedArray
@@ -300,7 +624,11 @@ class CurvedArrayViewProvider:
 
 
     def claimChildren(self):
-        return [self.Object.Base] + self.Object.Hullcurves
+        children = [self.Object.Base] + self.Object.Hullcurves
+        for o in getattr(self.Object, "Profiles", []):
+            if o not in children:
+                children.append(o)
+        return children
 
 
     def onDelete(self, feature, subelements):
@@ -335,14 +663,18 @@ if FreeCAD.GuiUp:
 
             selection = FreeCADGui.Selection.getSelectionEx()
             options = ""
-            for sel in selection:
-                if sel == selection[0]:
-                    options += "Base=base, "
-                    FreeCADGui.doCommand("base = FreeCAD.ActiveDocument.getObject('%s')"%(selection[0].ObjectName))
-                    FreeCADGui.doCommand("hullcurves = []");
-                    options += "Hullcurves=hullcurves, "
-                else:
-                    FreeCADGui.doCommand("hullcurves.append(FreeCAD.ActiveDocument.getObject('%s'))"%(sel.ObjectName))
+            base, profiles, hullcurves = splitSelection([sel.Object for sel in selection])
+            if base:
+                options += "Base=base, Hullcurves=hullcurves, "
+                FreeCADGui.doCommand("base = FreeCAD.ActiveDocument.getObject('%s')"%(base.Name))
+                FreeCADGui.doCommand("hullcurves = []")
+                for o in hullcurves:
+                    FreeCADGui.doCommand("hullcurves.append(FreeCAD.ActiveDocument.getObject('%s'))"%(o.Name))
+                if profiles:
+                    options += "Profiles=profiles, "
+                    FreeCADGui.doCommand("profiles = []")
+                    for o in profiles:
+                        FreeCADGui.doCommand("profiles.append(FreeCAD.ActiveDocument.getObject('%s'))"%(o.Name))
 
             FreeCADGui.doCommand("CurvedShapes.makeCurvedArray(%sItems=4, OffsetStart=0, OffsetEnd=0, Surface=False)"%(options))
             FreeCAD.ActiveDocument.recompute()
