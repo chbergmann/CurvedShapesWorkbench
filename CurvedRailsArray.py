@@ -3,7 +3,7 @@ from PySide.QtCore import QT_TRANSLATE_NOOP
 
 __title__ = "CurvedRailsArray"
 __license__ = "LGPL 2.1"
-__doc__ = QT_TRANSLATE_NOOP("CurvedRailsArray", "Creates an array of a profile stretched between two 3D rail curves (e.g. leading and trailing edge). The rails define position, size and twist of every item. Select the profile first, then the two rails. Select several profiles (e.g. root and tip) to blend them along the rails.")
+__doc__ = QT_TRANSLATE_NOOP("CurvedRailsArray", "(experimental) Creates an array of a profile stretched between two 3D rail curves (e.g. leading and trailing edge). The rails define position, size and twist of every item. Select the profile first, then the two rails. Select several profiles (e.g. root and tip) to blend them along the rails.")
 
 import os
 import math
@@ -11,7 +11,7 @@ import FreeCAD
 from FreeCAD import Vector
 import Part
 import CurvedShapes
-from ProfileBlending import ProfileError, PROFILE_BLENDS, Blend, exactCurves, sameStructure, flattenPoints, unflattenPoints, profileWires, goldenMinimum
+from ProfileBlending import EXPERIMENTAL, ProfileError, PROFILE_BLENDS, Blend, exactCurves, sameStructure, flattenPoints, unflattenPoints, profileWires, goldenMinimum
 if FreeCAD.GuiUp:
     import FreeCADGui
 
@@ -22,10 +22,10 @@ translate = FreeCAD.Qt.translate
 # frame of a normalized profile: chord from (0,0,0) to (1,0,0), thickness in Y direction
 UNIT_FRAME = (Vector(0, 0, 0), Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1), 1.0)
 
-AXIS_TIP = QT_TRANSLATE_NOOP("App::Property", "Direction of the array, the first item is at the negative end. 0,0,0: computed automatically and then kept here - set 0,0,0 again to compute it anew, e.g. after changing the rails")
+AXIS_TIP = QT_TRANSLATE_NOOP("App::Property", "(experimental) Direction of the array, the first item is at the negative end. 0,0,0: computed automatically and then kept here - set 0,0,0 again to compute it anew, e.g. after changing the rails")
 
 # 'tangent' came later: onDocumentRestored adds it to older documents
-PROFILE_BLEND_TIP = QT_TRANSLATE_NOOP("App::Property", "How the shape changes from profile to profile. smooth: smooth curves through all profiles (with two profiles: linear). linear: straight from one profile to the next. tangent: like smooth, but the shape does not change at the first and last profile, so next to a part with that profile (e.g. a wing root) the surface continues it tangentially, if the rails are tangent to its rails too")
+PROFILE_BLEND_TIP = QT_TRANSLATE_NOOP("App::Property", "(experimental) How the shape changes from profile to profile. smooth: smooth curves through all profiles (with two profiles: linear). linear: straight from one profile to the next. tangent: like smooth, but the shape does not change at the first and last profile, so next to a part with that profile (e.g. a wing root) the surface continues it tangentially, if the rails are tangent to its rails too")
 
 
 class CurvedRailsArray:
@@ -51,23 +51,23 @@ class CurvedRailsArray:
                  ProfilePositions=[],
                  ProfileBlend='smooth',
                  InterpolationPoints=64):
-        CurvedShapes.addObjectProperty(obj, "App::PropertyLink", "Base", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "The profile to make an array from. With further Profiles: the first profile")).Base = base
-        CurvedShapes.addObjectProperty(obj, "App::PropertyLinkList", "Rails", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Two 3D curves the ends of the profile follow, e.g. leading and trailing edge")).Rails = rails
-        CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "Mode", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "2D: items lie in planes perpendicular to Axis. 3D: items stay perpendicular to the rails and tilt where the rails bend"))
+        CurvedShapes.addObjectProperty(obj, "App::PropertyLink", "Base", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) The profile to make an array from. With further Profiles: the first profile")).Base = base
+        CurvedShapes.addObjectProperty(obj, "App::PropertyLinkList", "Rails", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Two 3D curves the ends of the profile follow, e.g. leading and trailing edge")).Rails = rails
+        CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "Mode", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) 2D: items lie in planes perpendicular to Axis. 3D: items stay perpendicular to the rails and tilt where the rails bend"))
         CurvedShapes.addObjectProperty(obj, "App::PropertyVector", "Axis", "CurvedRailsArray", AXIS_TIP).Axis = axis
-        CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "Items", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Nr. of array items")).Items = items
-        CurvedShapes.addObjectProperty(obj, "App::PropertyFloatList", "Positions", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Positions for ribs (as floats from 0.0 to 1.0) -- overrides Items")).Positions = Positions
-        CurvedShapes.addObjectProperty(obj, "App::PropertyFloat", "OffsetStart", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Offset of the first item from the start of the rails (along Axis in 2D mode, along the rails in 3D mode)")).OffsetStart = OffsetStart
-        CurvedShapes.addObjectProperty(obj, "App::PropertyFloat", "OffsetEnd", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Offset of the last item from the end of the rails (along Axis in 2D mode, along the rails in 3D mode)")).OffsetEnd = OffsetEnd
-        CurvedShapes.addObjectProperty(obj, "App::PropertyBool", "ScaleThickness", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Scale the thickness of the profile together with its chord. If false, the profile keeps its thickness in mm (with several profiles: blended between their thicknesses)")).ScaleThickness = ScaleThickness
-        CurvedShapes.addObjectProperty(obj, "App::PropertyBool", "SwapRails", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Attach the other end of the profile chord to the first rail. Not for profiles the rails touch, nor for profiles that follow a touched profile with a thick end or camber")).SwapRails = SwapRails
-        CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "KeepBase", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Include a profile unmodified as the item at the start (First) or at the end (Last) of the rails: Base, or with several profiles the profile at that end"))
-        CurvedShapes.addObjectProperty(obj, "App::PropertyBool", "Surface", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Make a surface")).Surface = Surface
-        CurvedShapes.addObjectProperty(obj, "App::PropertyBool", "Solid", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Make a solid")).Solid = Solid
-        CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "Distribution", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Algorithm for distance between elements"))
-        CurvedShapes.addObjectProperty(obj, "App::PropertyBool", "DistributionReverse", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Reverses direction of Distribution algorithm")).DistributionReverse = DistributionReverse
-        CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "LoftMaxDegree", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Max Degree for Surface or Solid")).LoftMaxDegree = LoftMaxDegree
-        CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "MaxLoftSize", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Max Size of a Loft in Segments.")).MaxLoftSize = MaxLoftSize
+        CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "Items", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Nr. of array items")).Items = items
+        CurvedShapes.addObjectProperty(obj, "App::PropertyFloatList", "Positions", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Positions for ribs (as floats from 0.0 to 1.0) -- overrides Items")).Positions = Positions
+        CurvedShapes.addObjectProperty(obj, "App::PropertyFloat", "OffsetStart", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Offset of the first item from the start of the rails (along Axis in 2D mode, along the rails in 3D mode)")).OffsetStart = OffsetStart
+        CurvedShapes.addObjectProperty(obj, "App::PropertyFloat", "OffsetEnd", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Offset of the last item from the end of the rails (along Axis in 2D mode, along the rails in 3D mode)")).OffsetEnd = OffsetEnd
+        CurvedShapes.addObjectProperty(obj, "App::PropertyBool", "ScaleThickness", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Scale the thickness of the profile together with its chord. If false, the profile keeps its thickness in mm (with several profiles: blended between their thicknesses)")).ScaleThickness = ScaleThickness
+        CurvedShapes.addObjectProperty(obj, "App::PropertyBool", "SwapRails", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Attach the other end of the profile chord to the first rail. Not for profiles the rails touch, nor for profiles that follow a touched profile with a thick end or camber")).SwapRails = SwapRails
+        CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "KeepBase", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Include a profile unmodified as the item at the start (First) or at the end (Last) of the rails: Base, or with several profiles the profile at that end"))
+        CurvedShapes.addObjectProperty(obj, "App::PropertyBool", "Surface", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Make a surface")).Surface = Surface
+        CurvedShapes.addObjectProperty(obj, "App::PropertyBool", "Solid", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Make a solid")).Solid = Solid
+        CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "Distribution", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Algorithm for distance between elements"))
+        CurvedShapes.addObjectProperty(obj, "App::PropertyBool", "DistributionReverse", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Reverses direction of Distribution algorithm")).DistributionReverse = DistributionReverse
+        CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "LoftMaxDegree", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Max Degree for Surface or Solid")).LoftMaxDegree = LoftMaxDegree
+        CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "MaxLoftSize", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Max Size of a Loft in Segments.")).MaxLoftSize = MaxLoftSize
         obj.Mode = ['2D', '3D']
         obj.Mode = mode
         obj.Distribution = ['linear', 'parabolic', 'x³', 'sinusoidal', 'asinusoidal', 'elliptic']
@@ -84,10 +84,10 @@ class CurvedRailsArray:
 
     def addProfileProperties(self, obj):
         """Properties for blending several profiles"""
-        CurvedShapes.addObjectProperty(obj, "App::PropertyLinkList", "Profiles", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Further profiles, e.g. in the middle and at the tip. Each one applies where it is placed along the rails, the items in between are blended"), init_val=[])
-        CurvedShapes.addObjectProperty(obj, "App::PropertyFloatList", "ProfilePositions", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Position of every profile: Base first, then Profiles, on the same scale as Positions (0.0 = start, 1.0 = end of the array). Empty: taken from where the profiles are placed, the Report view shows them"), init_val=[])
+        CurvedShapes.addObjectProperty(obj, "App::PropertyLinkList", "Profiles", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Further profiles, e.g. in the middle and at the tip. Each one applies where it is placed along the rails, the items in between are blended"), init_val=[])
+        CurvedShapes.addObjectProperty(obj, "App::PropertyFloatList", "ProfilePositions", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Position of every profile: Base first, then Profiles, on the same scale as Positions (0.0 = start, 1.0 = end of the array). Empty: taken from where the profiles are placed, the Report view shows them"), init_val=[])
         CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "ProfileBlend", "CurvedRailsArray", PROFILE_BLEND_TIP, init_val=list(PROFILE_BLENDS))
-        CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "InterpolationPoints", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "Only for profiles that cannot be blended edge by edge (e.g. a circle and an airfoil): they are resampled with this number of points per side (at most 1000). More points follow the profiles more closely"), init_val=64)
+        CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "InterpolationPoints", "CurvedRailsArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Only for profiles that cannot be blended edge by edge (e.g. a circle and an airfoil): they are resampled with this number of points per side (at most 1000). More points follow the profiles more closely"), init_val=64)
 
 
     def execute(self, obj):
@@ -196,6 +196,12 @@ class CurvedRailsArray:
             fp.ProfileBlend = PROFILE_BLENDS
             fp.ProfileBlend = blend
             fp.setDocumentationOfProperty('ProfileBlend', PROFILE_BLEND_TIP)
+        # tooltips saved before the tool was marked experimental
+        for prop in fp.PropertiesList:
+            if fp.getGroupOfProperty(prop) == "CurvedRailsArray":
+                doc = fp.getDocumentationOfProperty(prop)
+                if doc and not doc.startswith(EXPERIMENTAL):
+                    fp.setDocumentationOfProperty(prop, EXPERIMENTAL + doc)
 
 
     def dumps(self):
@@ -1360,7 +1366,7 @@ if FreeCAD.GuiUp:
         def GetResources(self):
             return {'Pixmap'  : os.path.join(CurvedShapes.get_module_path(), "Resources", "icons", "CurvedRailsArray.svg"),
                     'Accel' : "", # a default shortcut (optional)
-                    'MenuText': QT_TRANSLATE_NOOP("CurvedRailsArray", "Curved Rails Array"),
+                    'MenuText': QT_TRANSLATE_NOOP("CurvedRailsArray", "Curved Rails Array (experimental)"),
                     'ToolTip' : __doc__}
 
 

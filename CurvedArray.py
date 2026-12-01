@@ -4,7 +4,7 @@ from PySide.QtCore import QT_TRANSLATE_NOOP
 __title__ = "CurvedArray"
 __author__ = "Christian Bergmann"
 __license__ = "LGPL 2.1"
-__doc__ = QT_TRANSLATE_NOOP("CurvedArray", "Creates an array and resizes the items in the bounds of curves in the XY, XZ or YZ plane. Select the profile first, then the bounding curves. Further selected profiles, lying in planes parallel to the first one, are blended along the array.")
+__doc__ = QT_TRANSLATE_NOOP("CurvedArray", "Creates an array and resizes the items in the bounds of curves in the XY, XZ or YZ plane. Select the profile first, then the bounding curves. (experimental) Further selected profiles, lying in planes parallel to the first one, are blended along the array.")
 
 import os
 import FreeCAD
@@ -12,7 +12,7 @@ from FreeCAD import Vector
 import Part
 import CompoundTools.Explode
 import CurvedShapes
-from ProfileBlending import ProfileError, PROFILE_BLENDS, Blend, exactCurves, sameStructure, flattenPoints, unflattenPoints, profileWires
+from ProfileBlending import EXPERIMENTAL, ProfileError, PROFILE_BLENDS, Blend, exactCurves, sameStructure, flattenPoints, unflattenPoints, profileWires
 if FreeCAD.GuiUp:
     import FreeCADGui
 
@@ -20,7 +20,7 @@ if FreeCAD.GuiUp:
 epsilon = CurvedShapes.epsilon
 translate = FreeCAD.Qt.translate
 
-PROFILE_BLEND_TIP = QT_TRANSLATE_NOOP("App::Property", "How the shape changes from profile to profile. smooth: smooth curves through all profiles (with two profiles: linear). linear: straight from one profile to the next. tangent: like smooth, but the shape does not change at the first and last profile, so the surface continues a part with that profile tangentially")
+PROFILE_BLEND_TIP = QT_TRANSLATE_NOOP("App::Property", "(experimental) How the shape changes from profile to profile. smooth: smooth curves through all profiles (with two profiles: linear). linear: straight from one profile to the next. tangent: like smooth, but the shape does not change at the first and last profile, so the surface continues a part with that profile tangentially")
 
 class CurvedArray:
     def __init__(self, 
@@ -80,10 +80,10 @@ class CurvedArray:
 
     def addProfileProperties(self, obj):
         """Properties for blending several profiles"""
-        CurvedShapes.addObjectProperty(obj, "App::PropertyLinkList", "Profiles", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "Further profiles, e.g. a different tail section, in planes parallel to Base. Each one applies where it is placed along Axis, the items in between are blended. A profile at two positions keeps its shape between them"), init_val=[])
-        CurvedShapes.addObjectProperty(obj, "App::PropertyFloatList", "ProfilePositions", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "Position of every profile: Base first, then Profiles, on the same scale as Positions (0.0 = first, 1.0 = last item). Empty: taken from where the profiles are placed along Axis, the Report view shows them"), init_val=[])
+        CurvedShapes.addObjectProperty(obj, "App::PropertyLinkList", "Profiles", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Further profiles, e.g. a different tail section, in planes parallel to Base. Each one applies where it is placed along Axis, the items in between are blended. A profile at two positions keeps its shape between them"), init_val=[])
+        CurvedShapes.addObjectProperty(obj, "App::PropertyFloatList", "ProfilePositions", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Position of every profile: Base first, then Profiles, on the same scale as Positions (0.0 = first, 1.0 = last item). Empty: taken from where the profiles are placed along Axis, the Report view shows them"), init_val=[])
         CurvedShapes.addObjectProperty(obj, "App::PropertyEnumeration", "ProfileBlend", "CurvedArray", PROFILE_BLEND_TIP, init_val=list(PROFILE_BLENDS))
-        CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "InterpolationPoints", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "Only for profiles that cannot be blended edge by edge (e.g. a circle and a rounded rectangle): they are resampled with this number of points around each profile (at most 2000). More points follow the profiles more closely"), init_val=128)
+        CurvedShapes.addObjectProperty(obj, "App::PropertyInteger", "InterpolationPoints", "CurvedArray", QT_TRANSLATE_NOOP("App::Property", "(experimental) Only for profiles that cannot be blended edge by edge (e.g. a circle and a rounded rectangle): they are resampled with this number of points around each profile (at most 2000). More points follow the profiles more closely"), init_val=128)
 
 
     def makeRibs(self, obj):
@@ -294,6 +294,15 @@ class CurvedArray:
         if (hasattr(prop,"Positions") and len(prop.Positions) != 0) or (prop.Items and prop.Base and hasattr(prop.Base, "Shape") and len(prop.Hullcurves) > 0):
             self.makeRibs(prop)
             return
+
+
+    def onDocumentRestored(self, fp):
+        # tooltips of the experimental properties, saved before they were marked so
+        for prop in ('Profiles', 'ProfilePositions', 'ProfileBlend', 'InterpolationPoints'):
+            if hasattr(fp, prop):
+                doc = fp.getDocumentationOfProperty(prop)
+                if doc and not doc.startswith(EXPERIMENTAL):
+                    fp.setDocumentationOfProperty(prop, EXPERIMENTAL + doc)
 
 
     def onChanged(self, fp, prop):

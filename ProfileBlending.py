@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Blending of profiles along an array, shared by CurvedRailsArray and CurvedArray: interpolation between profiles
+"""(experimental) Blending of profiles along an array, shared by CurvedRailsArray and CurvedArray: interpolation between profiles
 at their positions (smooth, linear or tangent at the ends) and blending of profiles with the same edges pole by pole."""
 
 __title__ = "ProfileBlending"
@@ -14,6 +14,9 @@ import CurvedShapes
 
 epsilon = CurvedShapes.epsilon
 translate = FreeCAD.Qt.translate
+
+# marks the tooltips of experimental tools and properties
+EXPERIMENTAL = "(experimental) "
 
 # ProfileBlend values: 'tangent' came later, older documents get it on opening
 PROFILE_BLENDS = ['smooth', 'linear', 'tangent']

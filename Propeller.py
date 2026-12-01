@@ -134,8 +134,8 @@ class Propeller():
     def GetResources(self):
         import os
         return {'Pixmap'  : os.path.join(CurvedShapes.get_module_path(), "Resources", "icons", "Propeller.svg"),
-                'MenuText': QT_TRANSLATE_NOOP("Propeller", "Propeller"),
-                'ToolTip' : QT_TRANSLATE_NOOP("Propeller", "Example propeller with twisted blades and straight tips, made with Curved Rails Array. The airfoil is blended from a thick root to a thin tip profile")}
+                'MenuText': QT_TRANSLATE_NOOP("Propeller", "Propeller (experimental)"),
+                'ToolTip' : QT_TRANSLATE_NOOP("Propeller", "(experimental) Example propeller with twisted blades and straight tips, made with Curved Rails Array. The airfoil is blended from a thick root to a thin tip profile")}
 
 
 FreeCADGui.addCommand('Propeller', Propeller())

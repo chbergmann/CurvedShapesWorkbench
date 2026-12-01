@@ -35,7 +35,7 @@ The hullcurves should lie on or parallel to the XY- XZ- or YZ- plane.
   
 The first curve that you select for CurvedArray creation will be the item that is swept and resized in the bounds of the other selected curves.
 
-#### Several profiles
+#### Several profiles (experimental)
 The shape can change along the array, e.g. from a round front section to a squarer tail section. Further profiles (Profiles) lie in planes parallel to Base, at the place along Axis where they apply. Every item gets a profile blended from the profiles next to it and is then fitted into the hull curves like Base. Select Base first, then the other profiles and the hull curves: selected objects lying in a plane parallel to Base become Profiles.
 
 - In the directions the hull curves control, only the shape of a profile counts, its size comes from the hull curves. In a direction no hull curve controls (e.g. the height, with only a hull curve in the XY plane), size and place are blended between the profiles too.
@@ -62,11 +62,11 @@ The shape can change along the array, e.g. from a round front section to a squar
 - DistributionReverse: Reverses the direction of the Distribution algorithm
 - LoftMaxDegree: degree for surface or solid creation. Play with this parameter if your surface or solid looks distorted
 - MaxLoftSize: Maximum size of a loft segment. The surface is created by creating a loft over many array items, however OpenCascade gets very slow and produces artefacts towards the end of the loft when the array gets too large. Therefore the array gets split up intp sub-arrays of up to MaxLoftSize items. Play with this value if a split between segements ends up in a inconvenient spot. Sensible values are between 10 and 50.
-- KeepBase: use the Base object (with several profiles: the profile at that end) unmodified as one of the endpoints of the array
-- Profiles: Further profiles in planes parallel to Base, e.g. a different tail section. Each one applies where it is placed along Axis, the items in between are blended
-- ProfilePositions: Position of every profile, Base first, then Profiles, on the same scale as Positions (0.0 = first, 1.0 = last item). Empty: taken from where the profiles are placed along Axis
-- ProfileBlend: How the shape changes from profile to profile. smooth: smooth curves through all profiles, without overshooting between them (with two profiles the same as linear). linear: straight from one profile to the next. tangent: like smooth, but the shape does not change at the first and the last profile
-- InterpolationPoints: Only for profiles that cannot be blended edge by edge: they are resampled with this number of points around each profile (at most 2000). More points follow the profiles more closely
+- KeepBase: use the Base object (with several profiles, experimental: the profile at that end) unmodified as one of the endpoints of the array
+- Profiles: (experimental) Further profiles in planes parallel to Base, e.g. a different tail section. Each one applies where it is placed along Axis, the items in between are blended
+- ProfilePositions: (experimental) Position of every profile, Base first, then Profiles, on the same scale as Positions (0.0 = first, 1.0 = last item). Empty: taken from where the profiles are placed along Axis
+- ProfileBlend: (experimental) How the shape changes from profile to profile. smooth: smooth curves through all profiles, without overshooting between them (with two profiles the same as linear). linear: straight from one profile to the next. tangent: like smooth, but the shape does not change at the first and the last profile
+- InterpolationPoints: (experimental) Only for profiles that cannot be blended edge by edge: they are resampled with this number of points around each profile (at most 2000). More points follow the profiles more closely
 
 Distribution Linear  
 ![Linear](Examples/CurvedArrayLinear.jpg)  
@@ -97,7 +97,7 @@ If you create a surface or solid and it looks weird, this may be caused by very 
 To resolve a CurvedArray item to a compound of single objects, go to the Part workbench. In the [Part workbench](https://www.freecadweb.org/wiki/Part_Workbench), select **Part → Compound → [Explode compound](https://www.freecadweb.org/wiki/Part_ExplodeCompound)**
   
 
-### ![curvedRailsArrayIcon](./Resources/icons/CurvedRailsArray.svg) Curved Rails Array
+### ![curvedRailsArrayIcon](./Resources/icons/CurvedRailsArray.svg) Curved Rails Array (experimental)
 Creates an array of a profile that is stretched between two 3D rail curves, for example the leading and trailing edge of a twisted propeller blade.  
 At every array item the rails give two points. The chord of the profile (for an airfoil: from the leading edge to the trailing edge) is scaled and rotated so that it spans exactly from the first rail to the second rail. Position, size and twist of the items therefore come from the rails. Unlike the hullcurves of Curved Array, the rails do not have to lie in the XY, XZ or YZ plane, and there is no Twist parameter.
 
@@ -283,7 +283,7 @@ A python script that creates the shape of a flying wing RC model.
   
 ![S800](Examples/S800.jpg)
 
-### ![Propeller_Icon](./Resources/icons/Propeller.svg) Propeller
+### ![Propeller_Icon](./Resources/icons/Propeller.svg) Propeller (experimental)
 A three bladed propeller made with Curved Rails Array. The leading and trailing edge of a blade are 3D curves that give the twist of the blade. A thick airfoil sketch at the hub and a thin one at the tip are placed where the rails touch them, the airfoils in between are blended.
 
 ### Faster Better Corsair |JOKO ENGINEERING|

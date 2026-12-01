@@ -30,7 +30,7 @@ Base und Hullcurves brauchen nicht miteinanden verbunden sein und sollten in ein
   
 Zuerst das Basisobjekt auswählen, danach die Hüllkurven. Dann ein Curved Array Objekt erstellen.
 
-#### Mehrere Profile
+#### Mehrere Profile (experimentell)
 Die Form kann sich entlang des Arrays ändern, z.B. von einem runden Querschnitt vorne zu einem eckigeren am Heck. Weitere Profile (Profiles) liegen in Ebenen parallel zu Base, an der Stelle entlang Axis, an der sie gelten. Jedes Element bekommt ein Profil, das aus den benachbarten Profilen überblendet wird, und wird dann wie Base in die Hüllkurven eingepasst. Zuerst Base auswählen, dann die anderen Profile und die Hüllkurven: ausgewählte Objekte, die in einer Ebene parallel zu Base liegen, werden zu Profiles.
 
 - In den Richtungen, die die Hüllkurven bestimmen, zählt nur die Form eines Profils, seine Größe kommt von den Hüllkurven. In einer Richtung, die keine Hüllkurve bestimmt (z.B. die Höhe, wenn es nur eine Hüllkurve in der XY Ebene gibt), werden auch Größe und Lage zwischen den Profilen überblendet.
@@ -54,11 +54,11 @@ Die Form kann sich entlang des Arrays ändern, z.B. von einem runden Querschnitt
 - DistributionReverse: Kehrt die Richtung des Distrubution Algorithmus um
 - LoftMaxDegree: Gradzahl für die Erstellung von Oberflächen und Festkörpern. 
 - MaxLoftSize: Maximale Anzahl von Elementen für die Erstellung von Oberfächen und Festkörpern  
-- KeepBase: Basisobjekt (bei mehreren Profilen: das Profil an diesem Ende) unverändert als erstes oder letztes Array Element benutzen
-- Profiles: Weitere Profile in Ebenen parallel zu Base, z.B. ein anderer Querschnitt am Heck. Jedes gilt dort, wo es entlang Axis liegt, die Elemente dazwischen werden überblendet
-- ProfilePositions: Position jedes Profils, zuerst Base, dann Profiles, im selben Maßstab wie Positions (0.0 = erstes, 1.0 = letztes Element). Leer: ergibt sich daraus, wo die Profile entlang Axis liegen
-- ProfileBlend: Wie sich die Form von Profil zu Profil ändert. smooth: glatte Kurven durch alle Profile, ohne Überschwingen zwischen ihnen (bei zwei Profilen wie linear). linear: gerade von einem Profil zum nächsten. tangent: wie smooth, aber am ersten und am letzten Profil ändert sich die Form nicht
-- InterpolationPoints: Nur für Profile, die sich nicht Kante für Kante überblenden lassen: sie werden mit dieser Anzahl Punkte rundherum neu abgetastet (höchstens 2000). Mehr Punkte folgen den Profilen genauer
+- KeepBase: Basisobjekt (bei mehreren Profilen, experimentell: das Profil an diesem Ende) unverändert als erstes oder letztes Array Element benutzen
+- Profiles: (experimentell) Weitere Profile in Ebenen parallel zu Base, z.B. ein anderer Querschnitt am Heck. Jedes gilt dort, wo es entlang Axis liegt, die Elemente dazwischen werden überblendet
+- ProfilePositions: (experimentell) Position jedes Profils, zuerst Base, dann Profiles, im selben Maßstab wie Positions (0.0 = erstes, 1.0 = letztes Element). Leer: ergibt sich daraus, wo die Profile entlang Axis liegen
+- ProfileBlend: (experimentell) Wie sich die Form von Profil zu Profil ändert. smooth: glatte Kurven durch alle Profile, ohne Überschwingen zwischen ihnen (bei zwei Profilen wie linear). linear: gerade von einem Profil zum nächsten. tangent: wie smooth, aber am ersten und am letzten Profil ändert sich die Form nicht
+- InterpolationPoints: (experimentell) Nur für Profile, die sich nicht Kante für Kante überblenden lassen: sie werden mit dieser Anzahl Punkte rundherum neu abgetastet (höchstens 2000). Mehr Punkte folgen den Profilen genauer
 - PreserveAspectRatio: Das Verhältnis von Höhe/Breite von Base wird beibehalten. Nützlich falls nur eine hullcurve existiert. Siehe [Fishing Lure example](#-fishing-lure).
 
 Distribution Linear  
@@ -92,7 +92,7 @@ Zwite Möglichkeit: Für Offset Start und/oder Offset End größere Werte eingeb
 Array Elemente aus Curved Array extrahieren (funktioniert nur, wenn Surface und Solid false sind): In der Part workbench, Menü Formteil -> Flächenverbund -> Verbundteile extrahieren 
   
 
-### ![](./Resources/icons/CurvedRailsArray.svg) Curved Rails Array
+### ![](./Resources/icons/CurvedRailsArray.svg) Curved Rails Array (experimentell)
 Erstellt mehrere Kopien von einem Profil (Base), das zwischen zwei 3D Kurven (Rails) aufgespannt wird, z.B. zwischen der Vorder- und der Hinterkante eines verdrehten Propellerblatts.  
 An jedem Array Element liefern die Rails zwei Punkte. Die Sehne des Profils (bei einem Flügelprofil von der Nase bis zur Endleiste) wird so skaliert und gedreht, dass sie genau von der ersten bis zur zweiten Rail reicht. Position, Größe und Verdrehung der Elemente ergeben sich dadurch aus den Rails. Anders als die Hüllkurven von Curved Array müssen die Rails nicht in der XY, XZ oder YZ Ebene liegen, und es gibt keinen Twist Parameter.
 
@@ -276,7 +276,7 @@ Als Basisobjekt wird ein Kreis verwendet. Mit PreservedAspectRatio = True bleibt
 
 ![FishingLure](Examples/FishingLure.jpg)
 
-### ![](./Resources/icons/Propeller.svg) Propeller
+### ![](./Resources/icons/Propeller.svg) Propeller (experimentell)
 Ein dreiblättriger Propeller, erstellt mit Curved Rails Array. Vorder- und Hinterkante eines Blatts sind 3D Kurven, aus denen sich die Verdrehung des Blatts ergibt. Eine Skizze mit dickem Flügelprofil an der Nabe und eine mit dünnem an der Spitze liegen dort, wo die Rails sie berühren, die Profile dazwischen werden überblendet.
 
 ### Faster Better Corsair |JOKO ENGINEERING|
