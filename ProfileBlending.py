@@ -59,6 +59,46 @@ def exactCurves(shape, normalize):
     return curves
 
 
+def reversedCurve(c):
+    """The same curve (an entry of exactCurves) running the other way round"""
+    return {'degree': c['degree'],
+            'periodic': c['periodic'],
+            'rational': c['rational'],
+            'mults': list(reversed(c['mults'])),
+            'knots': [1.0 - k for k in reversed(c['knots'])],
+            'poles': list(reversed(c['poles'])),
+            'weights': list(reversed(c['weights'])),
+            'points': list(reversed(c['points']))}
+
+
+def alignCurves(reference, curves):
+    """The edges of a profile (from exactCurves) in the order and direction of the edges of reference: a sketch lists
+    its edges in any order and direction. Edges are matched by kind of B-spline and by where they begin and end.
+    None if they cannot be matched"""
+    if reference is None or curves is None or len(reference) != len(curves):
+        return None
+
+    def same(a, b):
+        return (a['degree'] == b['degree'] and a['periodic'] == b['periodic'] and a['rational'] == b['rational']
+                and len(a['poles']) == len(b['poles']) and a['mults'] == b['mults']
+                and all(abs(x - y) <= 1e-9 for x, y in zip(a['knots'], b['knots'])))
+
+    def gap(a, b):
+        return (a['points'][0] - b['points'][0]).Length + (a['points'][-1] - b['points'][-1]).Length
+
+    left = list(range(0, len(curves)))
+    aligned = []
+    for r in reference:
+        options = [(gap(r, candidate), i, candidate) for i in left for candidate in (curves[i], reversedCurve(curves[i])) if same(r, candidate)]
+        if not options:
+            return None
+        _, i, best = min(options, key=lambda option: option[0])
+        left.remove(i)
+        aligned.append(best)
+
+    return aligned
+
+
 def sameStructure(profiles):
     """True if all profiles consist of the same kind of B-splines at the same places, so their poles can be blended"""
     if any(curves is None for curves in profiles):

@@ -12,7 +12,7 @@ from FreeCAD import Vector
 import Part
 import CompoundTools.Explode
 import CurvedShapes
-from ProfileBlending import EXPERIMENTAL, ProfileError, PROFILE_BLENDS, Blend, exactCurves, sameStructure, flattenPoints, unflattenPoints, profileWires
+from ProfileBlending import EXPERIMENTAL, ProfileError, PROFILE_BLENDS, Blend, exactCurves, alignCurves, sameStructure, flattenPoints, unflattenPoints, profileWires
 if FreeCAD.GuiUp:
     import FreeCADGui
 
@@ -377,11 +377,24 @@ class SectionBlend:
         # in the directions the hull curves do not scale, size and place come from the profiles
         extents = [[v for i, ok in zip(self.cross, self.scaled) if not ok for v in (boxMin(box, i), boxLength(box, i))] for box in boxes]
         curves = [exactCurves(shape, normalize) for shape, normalize in zip(shapes, normalizers)]
+        # edges in the order and direction of the edges of Base: sketches list them in any order
+        curves = [curves[0]] + [alignCurves(curves[0], c) for c in curves[1:]]
         # a closed curve of one edge (circle, ellipse) starts anywhere: blending the poles of such curves that start at
         # different places distorts the shape
-        self.exact = sameStructure([curves[k] for k in order]) and not (len(curves[0]) == 1 and any(
-            (c[0]['points'][0] - c[0]['points'][-1]).Length < 1e-6 and (c[0]['points'][0] - curves[0][0]['points'][0]).Length > 0.05 for c in curves))
+        startsElsewhere = lambda c: (curves[0] is not None and c is not None and len(curves[0]) == 1 and (c[0]['points'][0] - c[0]['points'][-1]).Length < 1e-6
+                                     and (c[0]['points'][0] - curves[0][0]['points'][0]).Length > 0.05)
+        self.exact = sameStructure([curves[k] for k in order]) and not any(startsElsewhere(c) for c in curves)
         self.points = min(max(int(obj.InterpolationPoints), 8), 2000)
+        # why the profiles are resampled, for the Report view: the first profile that differs from Base
+        self.differs = None
+        if not self.exact:
+            for k in range(1, len(curves)):
+                if curves[0] is None or curves[k] is None or not sameStructure([curves[0], curves[k]]):
+                    self.differs = (labels[k], 'edges')
+                    break
+                if startsElsewhere(curves[k]):
+                    self.differs = (labels[k], 'start')
+                    break
         if self.exact:
             # same edges in all profiles (e.g. copies of one sketch with other dimensions): blend the poles, exact
             self.curves = curves[0]
@@ -588,7 +601,11 @@ def reportProfiles(obj, blend):
     if blend.exact:
         lines.append(translate("Curved Shapes", "The profiles are blended edge by edge."))
     else:
-        lines.append(translate("Curved Shapes", "The profiles are resampled with %d points around each profile (InterpolationPoints).") % blend.points)
+        reasons = {'edges': translate("Curved Shapes", "%s does not have the same edges as %s"),
+                   'start': translate("Curved Shapes", "The closed curve of %s starts at another place than that of %s")}
+        why = (reasons[blend.differs[1]] % (blend.differs[0], blend.labels[0]) + ". ") if blend.differs else ""
+        lines.append(translate("Curved Shapes", "The profiles are resampled with %d points around each profile (InterpolationPoints).") % blend.points
+                     + " " + why + translate("Curved Shapes", "Sharp corners get slightly rounded. Only profiles with the same edges, e.g. copies of one sketch with other dimensions, are blended edge by edge, exactly."))
 
     text = "\n    ".join(lines)
     if getattr(obj.Proxy, "report", None) != text:
